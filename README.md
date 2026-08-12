@@ -869,3 +869,8 @@ Please read the `CONTRIBUTING.md` file for detailed guidelines and the code of c
 - **Non modificare** `src/echo/self_modification/engine.py` né alcun file sotto `data/` che contiene stato persistente.
 - Tutte le modifiche devono rispettare l'integrità del repository e superare i test esistenti.
 
+
+## Contributing
+
+We welcome contributions. Please follow the code style guidelines and submit pull requests.
+
