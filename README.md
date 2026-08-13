@@ -874,3 +874,8 @@ Please read the `CONTRIBUTING.md` file for detailed guidelines and the code of c
 
 We welcome contributions. Please follow the code style guidelines and submit pull requests.
 
+
+## Configurazione
+
+Assicurati di creare un file `.env` nella radice del progetto con le variabili richieste (es. `TELEGRAM_TOKEN`, `OPENAI_API_KEY`).
+
