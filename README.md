@@ -879,3 +879,16 @@ We welcome contributions. Please follow the code style guidelines and submit pul
 
 Assicurati di creare un file `.env` nella radice del progetto con le variabili richieste (es. `TELEGRAM_TOKEN`, `OPENAI_API_KEY`).
 
+## Bash Environment Variable Handling
+
+When writing Bash scripts for ECHO integrations, avoid exposing sensitive data through environment variables. Use the `.env` file for secrets and reference them securely in scripts. Example:
+
+```bash
+#!/usr/bin/env bash
+source .env
+my_secret="${MY_SECRET}"
+# use $my_secret safely
+```
+
+This practice reduces the risk of accidental leakage in logs or process listings.
+
