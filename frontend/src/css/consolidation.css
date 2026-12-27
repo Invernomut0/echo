@@ -1,0 +1,8 @@
+/* Consolidamento */
+.cons-wide { grid-column: 1 / -1; }
+.cons-dreams { max-height: 340px; overflow-y: auto; padding-right: 4px; }
+.cons-dreams .timeline > li { --tone: var(--accent-violet); }
+.cons-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 28px; }
+.cons-groups .card-sub { margin-top: 0; }
+.cons-patterns { margin-top: 16px; }
+.cons-patterns .row svg { flex: none; color: var(--good); }

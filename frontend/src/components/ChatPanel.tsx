@@ -1,10 +1,5 @@
 import type React from 'react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import type { Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import { PrismAsyncLight as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { ArrowDown, ArrowUp, Check, Copy, PanelRight, RotateCcw, Square, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
 import { rateInteraction, streamInteract, type MemorySources, type StateResponse } from '../api'
 import { fmtMs, fmtWhen } from '../lib/format'
@@ -12,6 +7,7 @@ import { describeTool } from '../lib/tools'
 import { AGENT_LABELS, DRIVE_COLORS, DRIVE_HINTS, DRIVE_LABELS, moodOf } from '../lib/theme'
 import { Meter } from './ui'
 import EchoMark from './EchoMark'
+import MarkdownContent from './Markdown'
 import { TimeRibbon, TurnSteps, WORK, timeSpent, type ChatStep } from './TurnSteps'
 
 /** crypto.randomUUID() needs a secure context; this also works over plain HTTP on the LAN. */
@@ -19,40 +15,6 @@ const genId = (): string =>
   typeof crypto?.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-
-const markdownComponents: Components = {
-  code({ children, className, node: _node, ...rest }) {
-    const match = /language-(\w+)/.exec(className ?? '')
-    const text = String(children)
-    const isBlock = Boolean(match) || text.endsWith('\n')
-    if (isBlock) {
-      return (
-        <SyntaxHighlighter
-          style={oneDark}
-          language={match?.[1] ?? 'text'}
-          PreTag="div"
-          customStyle={{ borderRadius: 8, fontSize: 13, margin: '8px 0', padding: '12px 16px' }}
-        >
-          {text.replace(/\n$/, '')}
-        </SyntaxHighlighter>
-      )
-    }
-    return (
-      <code className={className} {...rest}>
-        {children}
-      </code>
-    )
-  },
-}
-
-const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
-  return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-      {content}
-    </ReactMarkdown>
-  )
-})
-
 
 const STORAGE_KEY = 'echo_chat_messages'
 const SIDE_KEY = 'echo_chat_side'

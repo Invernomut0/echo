@@ -7,7 +7,27 @@ Format: [version] — date, grouped by category.
 
 ## [Unreleased]
 
+### Changed
+
+- Every page now looks and works like the chat and the overview: the same cards, KPIs, meters,
+  chips, buttons, forms and empty states, sentence-case labels and lucide icons. Rewritten:
+  Impostazioni, Ultimo messaggio, Identità, Wiki, Consolidamento, Registro, Curiosità, Attività
+  pianificate, Obiettivi, Personalità, Crescita and the index view of Ricordi.
+- `echo.md`, `self_growth.md`, the change notes and wiki pages are shown with the chat's markdown
+  renderer (tables, code, links) instead of a line-by-line parser.
+- `styles.css` keeps only the markdown styles; about 1,800 lines of unused rules are gone.
+
 ### Fixed
+
+- Attività pianificate: "Personalizzata" never showed its fields; schedules and types are in
+  Italian words ("Ogni giorno alle 4:00"); a failed creation is reported.
+- Registro: counters showed raw backend keys in English; skip reasons and statuses are in Italian.
+- Ultimo messaggio: mood changes could show NaN; long timings are in seconds.
+- Impostazioni: Copilot token errors were never shown; GitHub's `slow_down` was ignored while
+  polling; the memory index card's save button had no style.
+- Identità: the stats bar was pushed off screen and icons were stretched by an old SVG rule.
+- Wiki: a page could be replaced by a slower earlier one; its metadata header was shown as text;
+  pressing Enter twice sent a question twice.
 
 - Missing memory vectors are repaired at startup and during consolidation without resetting a
   healthy index. Coverage counts indexed memories, not individual chunks.

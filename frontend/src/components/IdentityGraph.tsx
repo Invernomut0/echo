@@ -2,7 +2,12 @@ import { useCallback, useMemo, useRef, useState, useEffect } from 'react'
 // Use 3d-force-graph directly to avoid the AFRAME crash from react-force-graph's AR/VR bundle
 import ForceGraph3DLib from '3d-force-graph'
 import type { ForceGraph3DInstance } from '3d-force-graph'
+import type React from 'react'
+import { ArrowLeftRight, ArrowRight, ArrowUpRight, CornerDownLeft, Network, RotateCcw, Waypoints, X, Zap } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { GraphNode, GraphEdge } from '../api'
+import { Card, Chip, EmptyState, Meter, Notice, PageHead } from './ui'
+import '../css/graphs.css'
 
 interface Props {
   nodes: GraphNode[]
@@ -11,19 +16,30 @@ interface Props {
   active: boolean
 }
 
-const RELATION_CFG: Record<string, { color: string; label: string; sym: string }> = {
-  SUPPORTS:     { color: '#00a888', label: 'Sostiene',     sym: '↑' },
-  CONTRADICTS:  { color: '#eb6263', label: 'Contraddice',  sym: '⚡' },
-  REFINES:      { color: '#338ced', label: 'Precisa',      sym: '↔' },
-  DERIVES_FROM: { color: '#a9a9b4', label: 'Deriva da', sym: '↙' },
+interface LinkCfg { color: string; label: string; sym: string; Icon: LucideIcon }
+
+const RELATION_CFG: Record<string, LinkCfg> = {
+  SUPPORTS:     { color: '#00a888', label: 'Sostiene',    sym: '↑', Icon: ArrowUpRight },
+  CONTRADICTS:  { color: '#eb6263', label: 'Contraddice', sym: '⚡', Icon: Zap },
+  REFINES:      { color: '#338ced', label: 'Precisa',     sym: '↔', Icon: ArrowLeftRight },
+  DERIVES_FROM: { color: '#a9a9b4', label: 'Deriva da',   sym: '↙', Icon: CornerDownLeft },
 }
 
 // Semantic / episodic link types — coloured but NOT filterable (always visible)
-const SEMANTIC_LINK_CFG: Record<string, { color: string; label: string; sym: string }> = {
-  INFORMS:          { color: '#9887ef', label: 'Informa',  sym: '⟶' },
-  SEMANTIC_RELATED: { color: '#9887ef', label: 'Correlato',  sym: '≈' },
-  RECALLS:          { color: '#d28e05', label: 'Richiama',  sym: '↺' },
+const SEMANTIC_LINK_CFG: Record<string, LinkCfg> = {
+  INFORMS:          { color: '#9887ef', label: 'Informa',   sym: '⟶', Icon: ArrowRight },
+  SEMANTIC_RELATED: { color: '#9887ef', label: 'Correlato', sym: '≈', Icon: Waypoints },
+  RECALLS:          { color: '#d28e05', label: 'Richiama',  sym: '↺', Icon: RotateCcw },
 }
+
+/** What each kind of node is called and the colour it has in the graph. */
+const NODE_KIND: Record<string, { color: string; one: string; many: string }> = {
+  belief:   { color: '#338ced', one: 'Convinzione', many: 'convinzioni' },
+  semantic: { color: '#9887ef', one: 'Conoscenza',  many: 'conoscenze' },
+  episodic: { color: '#d28e05', one: 'Episodio',    many: 'episodi' },
+}
+const kindOf = (n: GraphNode) => NODE_KIND[n.node_type ?? 'belief'] ?? NODE_KIND.belief
+const pct = (v: number) => `${Math.round((v ?? 0) * 100)}%`
 
 const ALL_LINK_CFG = { ...RELATION_CFG, ...SEMANTIC_LINK_CFG }
 
@@ -86,8 +102,8 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
         const node = n as GraphNode
         const typeLabel = node.node_type === 'semantic' ? 'conoscenza'
           : node.node_type === 'episodic' ? 'episodio'
-          : 'belief'
-        const scoreLabel = node.node_type === 'belief' ? 'conf' : 'salience'
+          : 'convinzione'
+        const scoreLabel = node.node_type === 'semantic' || node.node_type === 'episodic' ? 'rilevanza' : 'fiducia'
         return `<span style="font-size:11px;color:#ececf1">${node.content}<br/><small style="color:#a9a9b4">${typeLabel} · ${scoreLabel}: ${(node.confidence * 100).toFixed(0)}%</small></span>`
       })
       .nodeVal((n: object) => {
@@ -216,248 +232,164 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
   }, [active])
 
   // ── Overlay UI ───────────────────────────────────────────────────────────
+  const kindCounts = Object.keys(NODE_KIND).map(k => ({
+    key: k,
+    ...NODE_KIND[k],
+    n: nodes.filter(n => (n.node_type ?? 'belief') === k).length,
+  }))
+  const contradictions = relCounts['CONTRADICTS'] ?? 0
+
   if (!webglAvailable) {
     return (
-      <div style={{ width: '100%', height: '100%', overflow: 'auto', background: '#121215', padding: '20px', color: '#a9a9b4' }}>
-        <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ color: '#d28e05', fontSize: 16 }}>⬡</span>
-          <span style={{ fontSize: 13 }}>Grafo 3D non disponibile — WebGL disabilitato in questo ambiente</span>
-          <span style={{ marginLeft: 'auto', fontSize: 11, color: '#8c8c97' }}>
-            Coerenza: <span style={{ color: '#338ced' }}>{(coherenceScore * 100).toFixed(0)}%</span>
-          </span>
-        </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid #2e2e36', color: '#8c8c97', textAlign: 'left' }}>
-              <th style={{ padding: '6px 8px' }}>Contenuto</th>
-              <th style={{ padding: '6px 8px', width: 90 }}>Tipo</th>
-              <th style={{ padding: '6px 8px', width: 60 }}>Conf.</th>
-            </tr>
-          </thead>
-          <tbody>
-            {nodes.map(n => (
-              <tr key={n.id} style={{ borderBottom: '1px solid #1a1a1e' }}>
-                <td style={{ padding: '6px 8px', color: '#ececf1', lineHeight: 1.4 }}>{n.content}</td>
-                <td style={{ padding: '6px 8px', color: n.node_type === 'semantic' ? '#9887ef' : n.node_type === 'episodic' ? '#d28e05' : '#338ced' }}>
-                  {n.node_type === 'semantic' ? 'conoscenze' : n.node_type === 'episodic' ? 'episodi' : 'belief'}
-                </td>
-                <td style={{ padding: '6px 8px', color: '#a9a9b4' }}>{(n.confidence * 100).toFixed(0)}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {nodes.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '40px 0', color: '#8c8c97' }}>Ancora nessuna convinzione</div>
-        )}
+      <div className="page">
+        <PageHead
+          title="Nodi e relazioni"
+          sub={`${kindCounts.map(k => `${k.n} ${k.many}`).join(' · ')} · ${edges.length} relazioni`}
+        >
+          <Chip color="var(--accent)" title="Coerenza della rete di convinzioni">Coerenza {pct(coherenceScore)}</Chip>
+        </PageHead>
+        <Notice tone="warning">
+          Il grafo 3D non è disponibile: WebGL è disattivato in questo browser. Qui sotto trovi gli stessi nodi in tabella.
+        </Notice>
+        <Card title="Nodi" sub="Convinzioni, conoscenze ed episodi, con la loro fiducia o rilevanza">
+          {nodes.length === 0 ? (
+            <EmptyState icon={<Network size={20} />} title="Ancora nessuna convinzione">
+              I nodi compaiono qui man mano che ECHO forma convinzioni e ricordi.
+            </EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Contenuto</th>
+                    <th scope="col">Tipo</th>
+                    <th scope="col" className="num">Fiducia</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {nodes.map(n => {
+                    const kind = kindOf(n)
+                    return (
+                      <tr key={n.id}>
+                        <td className="wrap">{n.content}</td>
+                        <td className="nowrap"><Chip color={kind.color}>{kind.one}</Chip></td>
+                        <td className="num">{pct(n.confidence)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
       </div>
     )
   }
 
+  const selectedKind = selectedNode ? kindOf(selectedNode) : null
+
   return (
-    <div
-      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#121215' }}
-    >
+    <div className={`graph${selectedNode ? ' graph--side' : ''}`}>
       {/* 3D canvas mount point — 3d-force-graph renders into this div */}
-      <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+      <div ref={mountRef} className="graph-canvas" />
 
-      {/* Relation filter pills — top left */}
-      <div style={{
-        position: 'absolute', top: 10, left: 10,
-        display: 'flex', gap: 5, flexWrap: 'wrap',
-        maxWidth: '480px',
-        zIndex: 10,
-      }}>
-        {Object.entries(RELATION_CFG).map(([rel, cfg]) => {
-          const off = hidden.has(rel)
-          const cnt = relCounts[rel] ?? 0
-          return (
-            <button
-              key={rel}
-              onClick={() => toggleHidden(rel)}
-              title={off ? `Mostra ${cfg.label}` : `Nascondi ${cfg.label}`}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 4,
-                background: off ? 'rgba(10,12,16,0.82)' : `${cfg.color}18`,
-                border: `1px solid ${off ? '#2e2e36' : cfg.color + '55'}`,
-                borderRadius: 20, padding: '3px 9px',
-                fontSize: 11, color: off ? '#8c8c97' : cfg.color,
-                cursor: 'pointer', backdropFilter: 'blur(6px)',
-                transition: 'all 0.15s',
-              }}
-            >
-              <span style={{ fontSize: 12 }}>{cfg.sym}</span>
-              <span style={{ fontWeight: 600 }}>{cfg.label}</span>
-              {cnt > 0 && (
-                <span style={{
-                  background: off ? '#1a2030' : `${cfg.color}28`,
-                  borderRadius: 9, padding: '1px 5px', fontSize: 11,
-                }}>{cnt}</span>
-              )}
-            </button>
-          )
-        })}
+      {/* Relation filters */}
+      <div className="graph-overlay graph-overlay--top">
+        <div className="chips" role="group" aria-label="Relazioni da mostrare">
+          {Object.entries(RELATION_CFG).map(([rel, cfg]) => {
+            const off = hidden.has(rel)
+            const cnt = relCounts[rel] ?? 0
+            return (
+              <button
+                key={rel}
+                className="chip chip--tone"
+                style={{ '--c': cfg.color } as React.CSSProperties}
+                aria-pressed={!off}
+                onClick={() => toggleHidden(rel)}
+                title={off ? `Mostra: ${cfg.label}` : `Nascondi: ${cfg.label}`}
+              >
+                <cfg.Icon size={12} aria-hidden />
+                <span>{cfg.label}</span>
+                {cnt > 0 && <b>{cnt}</b>}
+              </button>
+            )
+          })}
+        </div>
       </div>
 
-      {/* Stats bar — bottom left */}
-      <div style={{
-        position: 'absolute', bottom: 10, left: 10,
-        background: 'rgba(10,10,15,0.82)', border: '1px solid #2e2e36',
-        borderRadius: 6, padding: '5px 10px',
-        fontSize: 11, color: '#a9a9b4', backdropFilter: 'blur(6px)',
-        display: 'flex', gap: 10, alignItems: 'center', zIndex: 10,
-      }}>
-        <span>Coherence&nbsp;
-          <span style={{ color: '#338ced', fontWeight: 600 }}>
-            {(coherenceScore * 100).toFixed(0)}%
-          </span>
-        </span>
-        <span style={{ color: '#2e2e36' }}>·</span>
-        <span>
-          <span style={{ color: '#338ced' }}>●</span>
-          &nbsp;{nodes.filter(n => n.node_type === 'belief').length} convinzioni
-        </span>
-        <span style={{ color: '#2e2e36' }}>·</span>
-        <span>
-          <span style={{ color: '#9887ef' }}>●</span>
-          &nbsp;{nodes.filter(n => n.node_type === 'semantic').length} conoscenze
-        </span>
-        <span style={{ color: '#2e2e36' }}>·</span>
-        <span>
-          <span style={{ color: '#d28e05' }}>●</span>
-          &nbsp;{nodes.filter(n => n.node_type === 'episodic').length} episodi
-        </span>
-        <span style={{ color: '#2e2e36' }}>·</span>
-        <span>{edges.length} relazioni</span>
-        {(relCounts['CONTRADICTS'] ?? 0) > 0 && (
-          <>
-            <span style={{ color: '#2e2e36' }}>·</span>
-            <span style={{ color: '#eb6263' }}>⚡ {relCounts['CONTRADICTS']} contraddizioni</span>
-          </>
+      {/* Numbers */}
+      <ul className="graph-overlay graph-overlay--bottom graph-stats graph-glass">
+        <li>Coerenza <b>{pct(coherenceScore)}</b></li>
+        {kindCounts.map(k => (
+          <li key={k.key}>
+            <i style={{ '--c': k.color } as React.CSSProperties} aria-hidden />
+            <b>{k.n}</b> {k.many}
+          </li>
+        ))}
+        <li><b>{edges.length}</b> relazioni</li>
+        {contradictions > 0 && (
+          <li className="text-critical"><Zap size={12} aria-hidden /><b>{contradictions}</b> contraddizioni</li>
         )}
-      </div>
+      </ul>
 
-      {/* Node detail panel — right side */}
-      {selectedNode && (
-        <div style={{
-          position: 'absolute', top: 0, right: 0, bottom: 0, width: 272,
-          background: 'rgba(8,10,15,0.95)', borderLeft: '1px solid #2e2e36',
-          backdropFilter: 'blur(14px)', display: 'flex', flexDirection: 'column',
-          overflowY: 'auto', zIndex: 20,
-        }}>
-          {/* Header */}
-          <div style={{
-            padding: '11px 14px 9px', borderBottom: '1px solid #2e2e36',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
-          }}>
-            <div style={{ flex: 1 }}>
-              <div style={{
-                fontSize: 11, textTransform: 'uppercase',
-                letterSpacing: '0.08em', marginBottom: 5,
-                color: selectedNode.node_type === 'semantic' ? '#9887ef' : selectedNode.node_type === 'episodic' ? '#d28e05' : '#8c8c97',
-              }}>
-                {selectedNode.node_type === 'semantic' ? 'Conoscenza' : selectedNode.node_type === 'episodic' ? 'Episodio' : 'Convinzione'}
-              </div>
-              <div style={{ fontSize: 12, color: '#ececf1', lineHeight: 1.55 }}>
-                {selectedNode.content}
-              </div>
-            </div>
+      {/* Node detail */}
+      {selectedNode && selectedKind && (
+        <aside className="graph-side" aria-label="Dettaglio del nodo">
+          <div className="graph-side-head">
+            <Chip color={selectedKind.color}>{selectedKind.one}</Chip>
             <button
-              onClick={() => setSelectedNode(null)}
-              style={{
-                background: 'none', border: 'none', color: '#8c8c97',
-                cursor: 'pointer', fontSize: 18, paddingLeft: 8,
-                lineHeight: 1, flexShrink: 0,
-              }}
-            >×</button>
+              className="icon-btn"
+              onClick={() => { selectedNodeRef.current = null; setSelectedNode(null) }}
+              aria-label="Chiudi il dettaglio"
+              title="Chiudi"
+            >
+              <X size={15} />
+            </button>
           </div>
+          <p className="graph-side-text">{selectedNode.content}</p>
+          <Meter
+            label={selectedNode.node_type === 'semantic' ? 'Importanza × forza' : selectedNode.node_type === 'episodic' ? 'Rilevanza' : 'Fiducia'}
+            value={selectedNode.confidence}
+            color={selectedKind.color}
+          />
 
-          {/* Confidence / salience bar */}
-          <div style={{ padding: '9px 14px', borderBottom: '1px solid #2e2e36' }}>
-            <div style={{
-              fontSize: 11, color: '#8c8c97', textTransform: 'uppercase',
-              letterSpacing: '0.07em', marginBottom: 5,
-            }}>
-              {selectedNode.node_type === 'semantic' ? 'Importanza × forza' : 'Fiducia'}
-            </div>
-            <div style={{ height: 4, background: '#2e2e36', borderRadius: 2, overflow: 'hidden', marginBottom: 3 }}>
-              <div style={{
-                height: '100%', width: `${selectedNode.confidence * 100}%`,
-                background: selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced',
-                borderRadius: 2,
-              }} />
-            </div>
-            <div style={{ fontSize: 11, color: selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced' }}>
-              {(selectedNode.confidence * 100).toFixed(0)}%
-            </div>
-          </div>
-
-          {/* Tags */}
           {selectedNode.tags.length > 0 && (
-            <div style={{
-              padding: '8px 14px', borderBottom: '1px solid #2e2e36',
-              display: 'flex', gap: 5, flexWrap: 'wrap',
-            }}>
-              {selectedNode.tags.map(tag => (
-                <span key={tag} style={{
-                  background: selectedNode.node_type === 'semantic' ? '#a78bfa1a' : '#06b6d41a',
-                  border: `1px solid ${selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced'}30`,
-                  borderRadius: 10, padding: '2px 7px', fontSize: 11,
-                  color: selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced',
-                }}>{tag}</span>
-              ))}
-            </div>
+            <>
+              <h3>Etichette</h3>
+              <div className="chips">
+                {selectedNode.tags.map(tag => <Chip key={tag}>{tag}</Chip>)}
+              </div>
+            </>
           )}
 
-          {/* Relations list */}
-          <div style={{ padding: '10px 14px', flex: 1 }}>
-            <div style={{
-              fontSize: 11, color: '#8c8c97', textTransform: 'uppercase',
-              letterSpacing: '0.08em', marginBottom: 8,
-            }}>
-              Relazioni ({nodeConnections.length})
-            </div>
-            {nodeConnections.length === 0 ? (
-              <div style={{ fontSize: 11, color: '#8c8c97', fontStyle: 'italic' }}>
-                Nessuna relazione
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {nodeConnections.map((e, i) => {
-                  const cfg = ALL_LINK_CFG[e.relation]
-                  const isOut = e.source === selectedNode.id
-                  const otherId = isOut ? e.target : e.source
-                  const other = nodes.find(n => n.id === otherId)
-                  return (
-                    <div key={i} style={{
-                      background: `${cfg?.color ?? '#8c8c97'}0d`,
-                      border: `1px solid ${cfg?.color ?? '#8c8c97'}2e`,
-                      borderRadius: 8, padding: '7px 10px',
-                    }}>
-                      <div style={{
-                        display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3,
-                      }}>
-                        <span style={{ color: cfg?.color ?? '#a9a9b4', fontSize: 13 }}>
-                          {cfg?.sym ?? '→'}
-                        </span>
-                        <span style={{
-                          fontSize: 11, color: cfg?.color ?? '#a9a9b4', fontWeight: 600,
-                        }}>
-                          {isOut ? (cfg?.label ?? e.relation) : `← ${cfg?.label ?? e.relation}`}
-                        </span>
-                        <span style={{ fontSize: 11, color: '#8c8c97', marginLeft: 'auto' }}>
-                          {(e.weight ?? 0).toFixed(2)}
-                        </span>
+          <h3>Relazioni <span className="text-muted">{nodeConnections.length}</span></h3>
+          {nodeConnections.length === 0 ? (
+            <p className="text-muted">Nessuna relazione</p>
+          ) : (
+            <ul className="rows graph-rows">
+              {nodeConnections.map((e, i) => {
+                const cfg = ALL_LINK_CFG[e.relation]
+                const Icon = cfg?.Icon ?? ArrowRight
+                const isOut = e.source === selectedNode.id
+                const otherId = isOut ? e.target : e.source
+                const other = nodes.find(n => n.id === otherId)
+                return (
+                  <li key={i}>
+                    <div className="row" style={{ '--c': cfg?.color ?? 'var(--text-muted)' } as React.CSSProperties}>
+                      <Icon size={14} aria-hidden />
+                      <div className="row-main">
+                        {cfg?.label ?? e.relation}
+                        {!isOut && <span className="text-muted"> · in entrata</span>}
+                        <small>{other?.content ?? otherId}</small>
                       </div>
-                      <div style={{ fontSize: 11, color: '#a9a9b4', lineHeight: 1.4 }}>
-                        {other?.content ?? otherId}
-                      </div>
+                      <span className="row-meta" title="Peso">{(e.weight ?? 0).toFixed(2)}</span>
                     </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </aside>
       )}
     </div>
   )

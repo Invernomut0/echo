@@ -89,6 +89,23 @@ npm run build
 
 Output is placed in `frontend/dist/`. The FastAPI server can serve this directory as static files.
 
+### Interface conventions
+
+Every page is built from the same parts as the chat and the overview, so a new page should not
+bring its own colours, sizes or buttons.
+
+| Where | What |
+|---|---|
+| `src/index.css` | tokens: surfaces, text, accent, data colours, radii |
+| `src/shell.css` | shell, overview, chat and the shared page parts: `.page`, `.page-head`, `.card`, `.kpi`, `.meter`, `.table`, `.chip`, `.kv`, `.rows`, `.timeline`, `.field`/`.input`, `.btn`, `.segmented`, `.notice` |
+| `src/components/ui.tsx` | `PageHead`, `Card`, `Chip`, `KpiTile`, `Meter`, `ChartCard`, `Notice`, `EmptyState` |
+| `src/components/Markdown.tsx` | markdown as ECHO writes it in chat, also used for `echo.md`, `self_growth.md` and the wiki |
+| `src/styles.css` | the markdown styles only |
+| `src/css/<page>.css` | layout that belongs to one page alone (settings, graphs, pipeline, consolidation) |
+
+Labels are in sentence case, icons come from `lucide-react`, and inline styles carry only
+dynamic values (a width, a `--c` colour, a `--span`).
+
 ---
 
 ## LM Studio Setup
@@ -173,9 +190,10 @@ echo/
 │   └── curiosity/             # CuriosityEngine
 ├── frontend/                  # React + TypeScript + Vite
 │   ├── src/
-│   │   ├── components/
-│   │   ├── hooks/
-│   │   └── types/
+│   │   ├── components/        # one file per page, plus ui.tsx and Markdown.tsx
+│   │   ├── css/               # page-specific layout
+│   │   ├── lib/               # formatting, colours, tool names
+│   │   └── shell.css          # shell and shared page parts
 │   └── dist/                  # Built output
 ├── tests/
 │   ├── unit/                  # 26 tests, no LM Studio required

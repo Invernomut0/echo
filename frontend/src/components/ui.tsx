@@ -2,7 +2,7 @@ import { Component, useState } from 'react'
 import type React from 'react'
 import type { ReactNode } from 'react'
 import { ResponsiveContainer } from 'recharts'
-import { AlertTriangle, ArrowDown, ArrowUp, Minus, Table2, BarChart3 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Info, Minus, Table2, BarChart3 } from 'lucide-react'
 
 /** Keeps a crash inside one page from blanking the whole app. */
 export class ErrorBoundary extends Component<{ children: ReactNode; label?: string }, { failed: boolean }> {
@@ -22,9 +22,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
   }
 }
 
-export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ title, children, action, icon }: { title: string; children?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="empty-state">
+      {icon && <span className="empty-state-icon" aria-hidden>{icon}</span>}
       <h2>{title}</h2>
       {children && <p>{children}</p>}
       {action}
@@ -32,10 +33,13 @@ export function EmptyState({ title, children, action }: { title: string; childre
   )
 }
 
-export function Notice({ tone, children, action }: { tone: 'warning' | 'critical'; children: ReactNode; action?: ReactNode }) {
+const NOTICE_ICON = { warning: AlertTriangle, critical: AlertTriangle, good: CheckCircle2, info: Info }
+
+export function Notice({ tone, children, action }: { tone: keyof typeof NOTICE_ICON; children: ReactNode; action?: ReactNode }) {
+  const Icon = NOTICE_ICON[tone]
   return (
     <div className={`notice notice--${tone}`} role="status">
-      <AlertTriangle size={16} aria-hidden />
+      <Icon size={16} aria-hidden />
       <div>{children}</div>
       {action}
     </div>
@@ -161,5 +165,45 @@ export function Meter({ label, value, color, hint, text }: { label: string; valu
         <span style={{ width: `${pct}%`, background: color }} />
       </span>
     </div>
+  )
+}
+
+/** Title, one line about it and the page's actions, above the content. */
+export function PageHead({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="page-head">
+      <div>
+        <h2>{title}</h2>
+        {sub && <p>{sub}</p>}
+      </div>
+      {children && <div className="page-head-actions">{children}</div>}
+    </header>
+  )
+}
+
+/** A card outside the dashboard grid, with the same head as the chart cards. */
+export function Card({ title, sub, action, children, className, span }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; /** Columns of 12, inside a .grid. */ span?: number }) {
+  return (
+    <section className={`card${className ? ` ${className}` : ''}`} style={span ? { '--span': span } as React.CSSProperties : undefined}>
+      {(title || action) && (
+        <header className="card-head">
+          <div>
+            {title && <h3>{title}</h3>}
+            {sub && <p>{sub}</p>}
+          </div>
+          {action}
+        </header>
+      )}
+      {children}
+    </section>
+  )
+}
+
+/** A short coloured label: a kind, a state, a source. */
+export function Chip({ children, color, title }: { children: ReactNode; color?: string; title?: string }) {
+  return (
+    <span className={`chip${color ? ' chip--tone' : ''}`} style={color ? { '--c': color } as React.CSSProperties : undefined} title={title}>
+      {children}
+    </span>
   )
 }

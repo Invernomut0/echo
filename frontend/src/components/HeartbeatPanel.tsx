@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
+import type { ReactNode } from 'react'
+import { ChevronDown, RefreshCw } from 'lucide-react'
 import { apiFetch } from '../api'
+import { Card, Chip, Notice, PageHead } from './ui'
 
 interface HeartbeatEvent {
   id: string
@@ -8,20 +11,67 @@ interface HeartbeatEvent {
   actions: Record<string, unknown>
 }
 
-const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  light:      { label: 'Leggero',      color: '#338ced', bg: 'rgba(51,140,237,0.12)' },
-  deep:       { label: 'Profondo',   color: '#9887ef', bg: 'rgba(152,135,239,0.12)' },
-  curiosity:  { label: 'Curiosità',  color: '#d28e05', bg: 'rgba(210,142,5,0.12)' },
-  initiative: { label: 'Iniziativa', color: '#0aac23', bg: 'rgba(10,172,35,0.12)' },
-  cron:       { label: 'Pianificata',       color: '#338ced', bg: 'rgba(56,189,248,0.12)' },
-  proactive:  { label: 'Contatto', color: '#e24d8b', bg: 'rgba(236,72,153,0.12)' },
-  evolution:  { label: 'Evoluzione', color: '#7cb8f7', bg: 'rgba(124,184,247,0.12)' },
-  wiki_sync:  { label: 'Wiki',    color: '#9887ef', bg: 'rgba(152,135,239,0.12)' },
+const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
+  light:      { label: 'Ciclo leggero',  color: '#338ced' },
+  deep:       { label: 'Ciclo profondo', color: '#9887ef' },
+  curiosity:  { label: 'Curiosità',      color: '#d28e05' },
+  initiative: { label: 'Iniziativa',     color: '#0aac23' },
+  cron:       { label: 'Pianificata',    color: '#00a888' },
+  proactive:  { label: 'Contatto',       color: '#e24d8b' },
+  evolution:  { label: 'Evoluzione',     color: '#7cb8f7' },
+  wiki_sync:  { label: 'Wiki',           color: '#e76624' },
 }
 
-const ACTION_LABELS: Record<string, string> = {
+/** Counters shown on the row, by the key the backend logs them under. */
+const COUNTER_LABELS: Record<string, string> = {
+  memories_processed: 'esaminati', memories_promoted: 'diventati conoscenze', memories_pruned: 'resi inattivi',
+  episodic_deduped: 'episodi doppi', semantic_deduped: 'conoscenze doppie', patterns_found: 'schemi',
+  memories_stored: 'salvati', messages_generated: 'messaggi',
+  isolated_found: 'pagine isolate', consolidated_isolated: 'pagine collegate', links_added: 'collegamenti',
+  synced: 'sincronizzati', errors: 'errori', total_md: 'file', changed: 'cambiati',
+  // older names
   promoted: 'promossi', pruned: 'resi inattivi', deduped: 'doppioni', processed: 'esaminati', stored: 'salvati',
-  dreams: 'sogni', beliefs: 'convinzioni', findings: 'trovati', topics: 'argomenti', status: 'esito', skip_reason: 'motivo',
+  dreams: 'sogni', beliefs: 'convinzioni', findings: 'trovati',
+}
+
+/** Shown when the row is open, or not at all. */
+const DETAIL_KEYS = new Set([
+  'patterns', 'types', 'topics', 'promoted_snippets', 'pruned_snippets', 'deduped_pairs', 'details',
+  'title', 'reason', 'status', 'message', 'skip_reason', 'skipped', 'error', 'sha', 'repo',
+])
+
+const SKIP_REASONS: [string, string][] = [
+  ['disabled', 'disattivata'],
+  ['user_active', 'stavi scrivendo'],
+  ['user_session_active', 'stavi scrivendo'],
+  ['not_idle', 'non ancora inattivo'],
+  ['previous_cycle_running', 'il ciclo prima era ancora in corso'],
+  ['min_interval', 'troppo presto dal ciclo prima'],
+  ['cooldown', 'in pausa tra due sincronizzazioni'],
+  ['no_new_commits', 'nessuna novità nel repository'],
+  ['background_budget_exhausted', 'budget esaurito'],
+  ['no_episodic_memories', 'nessun ricordo'],
+  ['no_new_memories', 'nessun ricordo nuovo'],
+  ['no_topics_extracted', 'nessun argomento trovato'],
+  ['all_topics_recently_searched', 'argomenti già cercati di recente'],
+]
+function skipReason(raw: string): string {
+  const hit = SKIP_REASONS.find(([k]) => raw === k || raw.startsWith(`${k} `))
+  return hit ? hit[1] : raw.replace(/_/g, ' ')
+}
+
+const EVOLUTION_STATUS: Record<string, string> = {
+  running: 'in prova', promoting: 'in applicazione', reverting: 'in ripristino', promoted: 'attiva',
+  rejected: 'scartata', failed: 'interrotta', rolled_back: 'annullata',
+}
+
+const INITIATIVE_TYPES: Record<string, string> = {
+  insight: 'intuizione', question: 'domanda', milestone: 'traguardo', reflection: 'riflessione',
+}
+
+function typeConfig(type: string) {
+  const label = type.replace(/_/g, ' ')
+  return TYPE_CONFIG[type] ?? { label: label.charAt(0).toUpperCase() + label.slice(1), color: '#a9a9b4' }
 }
 
 function relativeTime(iso: string): string {
@@ -32,161 +82,116 @@ function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString('it-IT')
 }
 
-function ActionPills({ actions }: { actions: Record<string, unknown> }) {
-  const pills: { label: string; value: string; nonzero: boolean }[] = []
-  for (const [k, v] of Object.entries(actions)) {
-    if (k === 'patterns' || k === 'types') continue
-    if (typeof v === 'object') continue // lists are shown when the row is open
-    const val = typeof v === 'number' ? v : String(v)
-    const nonzero = typeof val === 'number' ? val > 0 : val !== '0'
-    pills.push({ label: ACTION_LABELS[k] ?? k.replace(/_/g, ' '), value: String(val), nonzero })
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
+
+/** What the row says without opening it. */
+function Summary({ ev }: { ev: HeartbeatEvent }) {
+  const a = ev.actions
+  if (ev.type === 'evolution') {
+    return (
+      <span className="row-main" title={String(a.reason ?? '')}>
+        {String(a.title ?? '')}
+        {typeof a.status === 'string' && <small>{EVOLUTION_STATUS[a.status] ?? a.status.replace(/_/g, ' ')}</small>}
+      </span>
+    )
   }
+  if (ev.type === 'proactive' && typeof a.message === 'string') {
+    return <span className="row-main">{a.message}</span>
+  }
+
+  const chips: ReactNode[] = []
+  for (const [k, v] of Object.entries(a)) {
+    if (DETAIL_KEYS.has(k)) continue
+    if (typeof v === 'number') {
+      if (v > 0) chips.push(<Chip key={k}>{COUNTER_LABELS[k] ?? k.replace(/_/g, ' ')} {v}</Chip>)
+    } else if (typeof v === 'boolean') {
+      if (k === 'delivered') chips.push(<Chip key={k}>{v ? 'inviato' : 'non inviato'}</Chip>)
+    } else if (typeof v === 'string' && v) {
+      chips.push(<Chip key={k}>{k.replace(/_/g, ' ')}: {v}</Chip>)
+    }
+  }
+  if (typeof a.skip_reason === 'string' && a.skip_reason) chips.push(<Chip key="skip">saltato</Chip>)
+  if (typeof a.skipped === 'string') chips.push(<Chip key="skipped" title={a.skipped}>saltato: {skipReason(a.skipped)}</Chip>)
+  if (typeof a.error === 'string') chips.push(<Chip key="error" color="#eb6263">errore</Chip>)
+
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      {pills.map(p => (
-        <span key={p.label} style={{
-          fontSize: 11,
-          padding: '2px 8px',
-          borderRadius: 4,
-          background: p.nonzero ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)',
-          color: p.nonzero ? '#ececf1' : '#8c8c97',
-          border: '1px solid rgba(255,255,255,0.06)',
-        }}>
-          {p.label}: <b>{p.value}</b>
-        </span>
-      ))}
+    <span className="row-main">
+      {chips.length > 0 ? <span className="chips">{chips}</span> : <small>Nessun cambiamento</small>}
+    </span>
+  )
+}
+
+function Details({ ev }: { ev: HeartbeatEvent }) {
+  const a = ev.actions
+  const patterns = list(a.patterns)
+  const promoted = list(a.promoted_snippets)
+  const pruned   = list(a.pruned_snippets)
+  const topics   = list(a.topics)
+  const types    = list(a.types)
+  const pairs    = Array.isArray(a.deduped_pairs) ? (a.deduped_pairs as { winner: string; loser: string }[]) : []
+  const links    = Array.isArray(a.details) ? (a.details as { page?: string; linked_to?: string[] }[]) : []
+
+  return (
+    <div className="row-open">
+      <p className="text-muted">
+        {new Date(ev.timestamp).toLocaleString('it-IT')} · id {ev.id}
+        {typeof a.repo === 'string' && <> · {a.repo}{typeof a.sha === 'string' && `@${a.sha}`}</>}
+      </p>
+
+      {ev.type === 'evolution' && typeof a.reason === 'string' && a.reason && <p>{a.reason}</p>}
+      {typeof a.skip_reason === 'string' && a.skip_reason && <p>Saltato: {skipReason(a.skip_reason)}</p>}
+      {typeof a.error === 'string' && <p className="text-critical">Errore: {a.error}</p>}
+
+      {patterns.length > 0 && (
+        <><h4 className="card-sub">Schemi</h4><ul>{patterns.map((p, i) => <li key={i}>{p}</li>)}</ul></>
+      )}
+      {promoted.length > 0 && (
+        <><h4 className="card-sub">Diventati conoscenze</h4><ul>{promoted.map((s, i) => <li key={i}>{s}…</li>)}</ul></>
+      )}
+      {pruned.length > 0 && (
+        <><h4 className="card-sub">Resi inattivi</h4><ul>{pruned.map((s, i) => <li key={i}>{s}…</li>)}</ul></>
+      )}
+      {pairs.length > 0 && (
+        <>
+          <h4 className="card-sub">Doppioni uniti</h4>
+          <ul>
+            {pairs.map((p, i) => (
+              <li key={i}>{p.winner}… <span className="text-muted">ha assorbito</span> <s className="text-muted">{p.loser}…</s></li>
+            ))}
+          </ul>
+        </>
+      )}
+      {topics.length > 0 && (
+        <><h4 className="card-sub">Argomenti cercati</h4><ul>{topics.map((t, i) => <li key={i}>{t}</li>)}</ul></>
+      )}
+      {types.length > 0 && (
+        <p>Tipi di iniziativa: {types.map((t) => INITIATIVE_TYPES[t] ?? t).join(', ')}</p>
+      )}
+      {links.length > 0 && (
+        <>
+          <h4 className="card-sub">Pagine collegate</h4>
+          <ul>{links.map((d, i) => <li key={i}>{d.page} → {(d.linked_to ?? []).join(', ')}</li>)}</ul>
+        </>
+      )}
     </div>
   )
 }
 
 function EventRow({ ev }: { ev: HeartbeatEvent }) {
   const [expanded, setExpanded] = useState(false)
-  const cfg = TYPE_CONFIG[ev.type] ?? { label: ev.type.toUpperCase(), color: '#a9a9b4', bg: 'rgba(148,163,184,0.1)' }
-  const patterns = ev.actions.patterns as string[] | undefined
-  const types    = ev.actions.types    as string[] | undefined
-
+  const cfg = typeConfig(ev.type)
   return (
-    <div style={{
-      borderBottom: '1px solid rgba(255,255,255,0.05)',
-      padding: '10px 0',
-    }}>
-      <div
-        style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
-        onClick={() => setExpanded(x => !x)}
-      >
-        {/* type badge */}
-        <span style={{
-          fontSize: 11,
-          fontWeight: 700,
-          padding: '2px 7px',
-          borderRadius: 4,
-          color: cfg.color,
-          background: cfg.bg,
-          border: `1px solid ${cfg.color}33`,
-          minWidth: 80,
-          textAlign: 'center',
-          flexShrink: 0,
-        }}>
-          {cfg.label}
-        </span>
-        {/* time */}
-        <span style={{ fontSize: 11, color: '#8c8c97', flexShrink: 0, minWidth: 70 }}>
+    <li>
+      <button className="row" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+        <Chip color={cfg.color}>{cfg.label}</Chip>
+        <Summary ev={ev} />
+        <time className="row-meta" dateTime={ev.timestamp} title={new Date(ev.timestamp).toLocaleString('it-IT')}>
           {relativeTime(ev.timestamp)}
-        </span>
-        {/* summary pills inline */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {ev.type === 'evolution'
-            ? <span style={{ fontSize: 13 }} title={String(ev.actions.reason ?? '')}>{String(ev.actions.title ?? '')}</span>
-            : <ActionPills actions={ev.actions} />}
-        </div>
-        {/* expand chevron */}
-        <span style={{ color: '#8c8c97', fontSize: 12, flexShrink: 0 }}>
-          {expanded ? '▲' : '▼'}
-        </span>
-      </div>
-
-      {expanded && (
-        <div style={{
-          marginTop: 10,
-          paddingLeft: 90,
-          fontSize: 11,
-          color: '#a9a9b4',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
-        }}>
-          <div style={{ color: '#8c8c97', fontFamily: 'monospace' }}>
-            {new Date(ev.timestamp).toLocaleString('it-IT')} · id: {ev.id}
-          </div>
-          {patterns && patterns.length > 0 && (
-            <div>
-              <span style={{ color: '#8c8c97' }}>schemi: </span>
-              {patterns.map((p: string, i: number) => (
-                <span key={i} style={{ marginRight: 8, color: '#9887ef' }}>"{p}"</span>
-              ))}
-            </div>
-          )}
-
-          {/* Promoted memories */}
-          {(ev.actions.promoted_snippets as string[] | undefined)?.length! > 0 && (
-            <div>
-              <div style={{ color: '#0aac23', marginBottom: 2 }}>diventati conoscenze:</div>
-              {(ev.actions.promoted_snippets as string[]).map((s: string, i: number) => (
-                <div key={i} style={{ paddingLeft: 12, color: '#0aac23', fontStyle: 'italic' }}>· {s}…</div>
-              ))}
-            </div>
-          )}
-
-          {/* Pruned / dormant memories */}
-          {(ev.actions.pruned_snippets as string[] | undefined)?.length! > 0 && (
-            <div>
-              <div style={{ color: '#eb6263', marginBottom: 2 }}>resi inattivi:</div>
-              {(ev.actions.pruned_snippets as string[]).map((s: string, i: number) => (
-                <div key={i} style={{ paddingLeft: 12, color: '#eb6263', fontStyle: 'italic' }}>· {s}…</div>
-              ))}
-            </div>
-          )}
-
-          {/* Deduped pairs */}
-          {(ev.actions.deduped_pairs as Array<{winner:string,loser:string}> | undefined)?.length! > 0 && (
-            <div>
-              <div style={{ color: '#e76624', marginBottom: 2 }}>doppioni uniti:</div>
-              {(ev.actions.deduped_pairs as Array<{winner:string,loser:string}>).map((p, i) => (
-                <div key={i} style={{ paddingLeft: 12, fontSize: 11 }}>
-                  <span style={{ color: '#0aac23' }}>✓ {p.winner}…</span>
-                  {' → '}
-                  <span style={{ color: '#eb6263', textDecoration: 'line-through' }}>{p.loser}…</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Curiosity skip reason */}
-          {(ev.actions.skip_reason as string | undefined) && (
-            <div style={{ color: '#8c8c97', fontStyle: 'italic' }}>
-              saltato: {ev.actions.skip_reason as string}
-            </div>
-          )}
-
-          {/* Curiosity topics searched */}
-          {(ev.actions.topics as string[] | undefined)?.length! > 0 && (
-            <div>
-              <span style={{ color: '#8c8c97' }}>cercati: </span>
-              {(ev.actions.topics as string[]).map((t: string, i: number) => (
-                <span key={i} style={{ marginRight: 8, color: '#d28e05' }}>"{t}"</span>
-              ))}
-            </div>
-          )}
-
-          {types && types.length > 0 && (
-            <div>
-              <span style={{ color: '#8c8c97' }}>tipi di iniziativa: </span>
-              {types.join(', ')}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+        </time>
+        <ChevronDown className="chev" size={16} aria-hidden />
+      </button>
+      {expanded && <Details ev={ev} />}
+    </li>
   )
 }
 
@@ -220,75 +225,33 @@ export default function HeartbeatPanel({ active }: { active: boolean }) {
   }, [active, fetch_])
 
   return (
-    <div style={{
-      flex: 1,
-      overflow: 'hidden',
-      display: 'flex',
-      flexDirection: 'column',
-      padding: '20px 24px',
-      gap: 16,
-    }}>
-      {/* header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <div style={{ fontSize: 15, fontWeight: 600, color: '#ececf1' }}>Eventi</div>
-          <div style={{ fontSize: 12, color: '#8c8c97', marginTop: 2 }}>
-            Consolidamento, curiosità, iniziative e messaggi spontanei
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {lastRefresh && (
-            <span style={{ fontSize: 11, color: '#8c8c97' }}>
-              aggiornato {relativeTime(lastRefresh.toISOString())}
-            </span>
-          )}
-          <button
-            onClick={fetch_}
-            disabled={loading}
-            style={{
-              padding: '5px 12px',
-              borderRadius: 6,
-              border: '1px solid rgba(255,255,255,0.1)',
-              background: 'rgba(255,255,255,0.05)',
-              color: '#a9a9b4',
-              cursor: loading ? 'default' : 'pointer',
-              fontSize: 12,
-            }}
-          >
-            {loading ? '…' : 'Aggiorna'}
-          </button>
-        </div>
-      </div>
+    <div className="page">
+      <PageHead title="Eventi" sub="Consolidamento, curiosità, iniziative e messaggi spontanei">
+        {lastRefresh && <span className="text-muted">aggiornato {relativeTime(lastRefresh.toISOString())}</span>}
+        <button className="btn" onClick={fetch_} disabled={loading}>
+          <RefreshCw size={14} className={loading ? 'spin' : undefined} aria-hidden />
+          Aggiorna
+        </button>
+      </PageHead>
 
-      {/* legend */}
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        {Object.entries(TYPE_CONFIG).map(([k, cfg]) => (
-          <span key={k} style={{ fontSize: 11, color: cfg.color, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: cfg.color, display: 'inline-block' }} />
-            {cfg.label}
-          </span>
-        ))}
-      </div>
+      {error && <Notice tone="critical">Eventi non disponibili ({error})</Notice>}
 
-      {/* content */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        background: 'rgba(255,255,255,0.02)',
-        borderRadius: 8,
-        border: '1px solid rgba(255,255,255,0.06)',
-        padding: '8px 16px',
-      }}>
-        {error && (
-          <div style={{ color: '#eb6263', fontSize: 12, padding: '20px 0' }}>Eventi non disponibili ({error})</div>
+      <Card>
+        <ul className="legend">
+          {Object.values(TYPE_CONFIG).map((cfg) => (
+            <li key={cfg.label}><i style={{ background: cfg.color }} />{cfg.label}</li>
+          ))}
+        </ul>
+        {events.length === 0 ? (
+          <p className="card-empty">
+            {loading ? 'Caricamento…' : error ? 'Nessun evento da mostrare.' : 'Ancora nessun evento. Il primo ciclo parte dopo 5 minuti di inattività.'}
+          </p>
+        ) : (
+          <ul className="rows">
+            {events.map((ev) => <EventRow key={ev.id + ev.timestamp} ev={ev} />)}
+          </ul>
         )}
-        {!error && events.length === 0 && !loading && (
-          <div style={{ color: '#8c8c97', fontSize: 13, padding: '40px 0', textAlign: 'center' }}>
-            Ancora nessun evento. Il primo ciclo parte dopo 5 minuti di inattività.
-          </div>
-        )}
-        {events.map(ev => <EventRow key={ev.id + ev.timestamp} ev={ev} />)}
-      </div>
+      </Card>
     </div>
   )
 }

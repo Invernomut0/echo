@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import type React from 'react'
+import { CalendarClock, ChevronDown, Clock, Pause, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import {
   type CronRun,
   type CronTask,
@@ -13,632 +15,309 @@ import {
   fetchCronTasks,
   triggerCronTask,
 } from '../api'
+import { fmtMs, fmtNumber, fmtWhen } from '../lib/format'
+import { Chip, EmptyState, KpiTile, Notice, PageHead } from './ui'
 
-// ── Colours ────────────────────────────────────────────────────────────────
+const TYPES: Record<string, { label: string; color: string }> = {
+  reflection:          { label: 'Riflessione', color: '#9887ef' },
+  consolidation_light: { label: 'Consolidamento leggero', color: '#338ced' },
+  consolidation_deep:  { label: 'Consolidamento profondo', color: '#338ced' },
+  curiosity_cycle:     { label: 'Ricerca autonoma', color: '#00a888' },
+  llm_task:            { label: 'Compito al modello', color: '#d28e05' },
+  memory_store:        { label: 'Salva un ricordo', color: '#e24d8b' },
+  goal_reflect:        { label: 'Revisione degli obiettivi', color: '#e76624' },
+}
+const typeOf = (t: string) => TYPES[t] ?? { label: t.replace(/_/g, ' '), color: '#a9a9b4' }
 
-const TASK_TYPE_COLOR: Record<string, string> = {
-  reflection:           '#9887ef',
-  consolidation_light:  '#338ced',
-  consolidation_deep:   '#338ced',
-  curiosity_cycle:      '#00a888',
-  llm_task:             '#d28e05',
-  memory_store:         '#e24d8b',
-  goal_reflect:         '#e76624',
+const RUN: Record<CronRun['status'], { label: string; tone: string }> = {
+  running: { label: 'In corso', tone: 'var(--warning)' },
+  success: { label: 'Riuscita', tone: '#3fc454' },
+  error:   { label: 'Fallita', tone: 'var(--critical-text)' },
 }
 
-const RUN_STATUS_COLOR: Record<string, string> = {
-  running: '#d28e05',
-  success: '#00a888',
-  error:   '#eb6263',
-}
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-const RUN_STATUS_ICON: Record<string, string> = {
-  running: '⟳',
-  success: '✓',
-  error:   '✕',
-}
-
-// ── Helpers ────────────────────────────────────────────────────────────────
-
-function fmtDate(iso: string | null): string {
-  if (!iso) return '—'
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })
-}
-
-function fmtDuration(ms: number | null): string {
-  if (ms === null) return '—'
-  if (ms < 1000) return `${ms}ms`
-  return `${(ms / 1000).toFixed(1)}s`
-}
-
-function scheduleLabel(task: CronTask): string {
-  if (task.schedule_type === 'interval') {
-    const sec = parseInt(task.schedule, 10)
-    if (isNaN(sec)) return task.schedule
-    if (sec < 60) return `every ${sec}s`
-    if (sec < 3600) return `every ${Math.round(sec / 60)}m`
-    if (sec < 86400) return `every ${Math.round(sec / 3600)}h`
-    return `every ${Math.round(sec / 86400)}d`
+/** The schedule in words, for the patterns people use; the expression otherwise. */
+function describeSchedule(type: CronTask['schedule_type'], schedule: string): string {
+  if (type === 'interval') {
+    const sec = parseInt(schedule, 10)
+    if (isNaN(sec)) return schedule
+    if (sec < 60) return `Ogni ${plural(sec, 'secondo', 'secondi')}`
+    if (sec < 3600) return Math.round(sec / 60) === 1 ? 'Ogni minuto' : `Ogni ${Math.round(sec / 60)} minuti`
+    if (sec < 86400) return Math.round(sec / 3600) === 1 ? 'Ogni ora' : `Ogni ${Math.round(sec / 3600)} ore`
+    return Math.round(sec / 86400) === 1 ? 'Ogni giorno' : `Ogni ${Math.round(sec / 86400)} giorni`
   }
-  return task.schedule // cron expression shown as-is
+  const [min, hour, dom, mon, dow] = schedule.trim().split(/\s+/)
+  const rest = [dom, mon, dow].every((f) => f === '*')
+  if (rest && /^\d+$/.test(min) && /^\d+$/.test(hour)) return `Ogni giorno alle ${hour}:${min.padStart(2, '0')}`
+  if (rest && min === '0' && /^\*\/\d+$/.test(hour ?? '')) return `Ogni ${hour.slice(2)} ore`
+  if (rest && hour === '*' && /^\*\/\d+$/.test(min ?? '')) return `Ogni ${min.slice(2)} minuti`
+  return schedule
 }
 
 function timeUntil(iso: string | null): string {
-  if (!iso) return '—'
+  if (!iso) return 'n.d.'
   const diff = new Date(iso).getTime() - Date.now()
-  if (diff <= 0) return 'now'
-  const s = Math.floor(diff / 1000)
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m ${s % 60}s`
+  if (diff <= 0) return 'adesso'
+  const m = Math.floor(diff / 60_000)
+  if (m < 1) return 'tra meno di un minuto'
+  if (m < 60) return `tra ${m} min`
   const h = Math.floor(m / 60)
-  return `${h}h ${m % 60}m`
+  if (h < 48) return `tra ${h} h ${m % 60} min`
+  return `tra ${Math.floor(h / 24)} giorni`
 }
 
-// ── Run history list ───────────────────────────────────────────────────────
-
 function RunHistory({ taskId }: { taskId: string }) {
-  const [runs, setRuns] = useState<CronRun[]>([])
-  const [loading, setLoading] = useState(true)
-  const [expanded, setExpanded] = useState<string | null>(null)
+  const [runs, setRuns] = useState<CronRun[] | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
 
   useEffect(() => {
-    setLoading(true)
-    fetchCronRuns(taskId, 15)
-      .then(setRuns)
-      .catch(() => setRuns([]))
-      .finally(() => setLoading(false))
+    fetchCronRuns(taskId, 15).then(setRuns).catch(() => setRuns([]))
   }, [taskId])
 
-  if (loading) {
-    return <div style={{ color: '#8c8c97', fontSize: '11px', padding: '8px 0' }}>Caricamento…</div>
-  }
-  if (!runs.length) {
-    return <div style={{ color: '#8c8c97', fontSize: '11px', padding: '8px 0' }}>Mai eseguita.</div>
-  }
-
+  if (!runs) return <p className="card-body">Caricamento…</p>
+  if (!runs.length) return <p className="card-body">Non è ancora stata eseguita.</p>
   return (
-    <div style={{ marginTop: '8px' }}>
-      <div style={{ fontSize: '11px', fontWeight: 700, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>
-        Esecuzioni ({runs.length})
-      </div>
-      <div style={{ borderLeft: '2px solid #2e2e36', paddingLeft: '10px' }}>
-        {runs.map(run => {
-          const color = RUN_STATUS_COLOR[run.status] ?? '#a9a9b4'
-          const icon  = RUN_STATUS_ICON[run.status]  ?? '?'
-          const isOpen = expanded === run.id
-          return (
-            <div key={run.id} style={{ marginBottom: '8px', position: 'relative' }}>
-              {/* Timeline dot */}
-              <div style={{
-                position: 'absolute', left: '-14px', top: '3px',
-                width: '8px', height: '8px', borderRadius: '50%',
-                background: color, border: '2px solid #1a1a1e',
-              }} />
-              <div
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}
-                onClick={() => setExpanded(isOpen ? null : run.id)}
-              >
-                <span style={{ fontSize: '11px', fontWeight: 700, color, minWidth: '16px' }}>{icon}</span>
-                <span style={{ fontSize: '11px', color: '#a9a9b4' }}>{fmtDate(run.started_at)}</span>
-                <span style={{ fontSize: '11px', color: '#8c8c97', marginLeft: 'auto' }}>
-                  {fmtDuration(run.duration_ms)}
-                </span>
-                <span style={{ fontSize: '11px', color: '#8c8c97' }}>{isOpen ? '▲' : '▶'}</span>
-              </div>
-              {/* Expanded result */}
-              {isOpen && !!run.result && (
-                <pre style={{
-                  marginTop: '4px', padding: '6px 8px',
-                  background: '#1a1a1e', borderRadius: '4px',
-                  fontSize: '11px', color: '#a9a9b4',
-                  whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-                  maxHeight: '120px', overflowY: 'auto',
-                }}>
-                  {typeof run.result === 'string' ? run.result : JSON.stringify(run.result as object, null, 2)}
-                </pre>
+    <ol className="timeline">
+      {runs.map((run) => {
+        const st = RUN[run.status] ?? { label: run.status, tone: 'var(--text-muted)' }
+        return (
+          <li key={run.id} style={{ '--tone': st.tone } as React.CSSProperties}>
+            <div className="timeline-head">
+              <span>{fmtWhen(run.started_at)}</span>
+              <span className="text-muted">{st.label}{run.duration_ms != null && ` in ${fmtMs(run.duration_ms)}`}</span>
+              {run.result != null && (
+                <button className="disclosure row-meta" aria-expanded={open === run.id} onClick={() => setOpen(open === run.id ? null : run.id)}>
+                  <ChevronDown size={14} aria-hidden />Risultato
+                </button>
               )}
             </div>
-          )
-        })}
-      </div>
-    </div>
+            {open === run.id && (
+              <pre className="pre">{typeof run.result === 'string' ? run.result : JSON.stringify(run.result, null, 2)}</pre>
+            )}
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
-// ── Task card ──────────────────────────────────────────────────────────────
-
-function TaskCard({
-  task,
-  onToggle,
-  onDelete,
-  onTrigger,
-}: {
-  task: CronTask
+interface TaskHandlers {
   onToggle: (id: string, enabled: boolean) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onTrigger: (id: string) => Promise<string>
-}) {
-  const [expanded, setExpanded] = useState(false)
+}
+
+function TaskCard({ task, onToggle, onDelete, onTrigger }: { task: CronTask } & TaskHandlers) {
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [triggerResult, setTriggerResult] = useState<string | null>(null)
+  const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null)
+  const type = typeOf(task.task_type)
 
-  const typeColor = TASK_TYPE_COLOR[task.task_type] ?? '#a9a9b4'
-  const borderColor = task.enabled ? typeColor : '#8c8c97'
-
-  const handleTrigger = async () => {
+  const trigger = async () => {
     setBusy(true)
-    setTriggerResult(null)
+    setOutcome(null)
     try {
-      const res = await onTrigger(task.id)
-      setTriggerResult(`✓ ${res ?? 'OK'}`)
+      setOutcome({ ok: true, text: `Eseguita. ${await onTrigger(task.id)}` })
     } catch (e) {
-      setTriggerResult(`✕ ${e instanceof Error ? e.message : String(e)}`)
+      setOutcome({ ok: false, text: `Non è andata: ${e instanceof Error ? e.message : String(e)}` })
     } finally {
       setBusy(false)
-      setTimeout(() => setTriggerResult(null), 5000)
     }
   }
 
   return (
-    <div style={{
-      background: '#1a1a1e',
-      border: `1px solid ${borderColor}33`,
-      borderLeft: `3px solid ${borderColor}`,
-      borderRadius: '8px',
-      padding: '14px 16px',
-      marginBottom: '10px',
-      opacity: task.enabled ? 1 : 0.65,
-      transition: 'opacity .2s',
-    }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Badges row */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px', flexWrap: 'wrap' }}>
-            {/* Task type badge */}
-            <span style={{
-              fontSize: '11px', fontWeight: 700,
-              color: typeColor, background: `${typeColor}18`,
-              borderRadius: '4px', padding: '1px 6px',
-              textTransform: 'uppercase', letterSpacing: '.06em',
-            }}>{task.task_type.replace(/_/g, ' ')}</span>
-
-            {/* Enabled/disabled */}
-            <span style={{
-              fontSize: '11px', fontWeight: 700,
-              color: task.enabled ? '#00a888' : '#8c8c97',
-              background: task.enabled ? '#10b98118' : '#2e2e36',
-              borderRadius: '4px', padding: '1px 6px',
-              textTransform: 'uppercase', letterSpacing: '.04em',
-            }}>{task.enabled ? 'enabled' : 'disabled'}</span>
-
-            {/* Schedule badge */}
-            <span style={{
-              fontSize: '11px', color: '#8c8c97',
-              background: '#2e2e36', borderRadius: '4px',
-              padding: '1px 6px', fontFamily: 'monospace',
-            }}>
-              {task.schedule_type === 'cron' ? '◷' : '↻'} {scheduleLabel(task)}
-            </span>
+    <section className={`card cron-task${task.enabled ? '' : ' is-paused'}`}>
+      <header className="card-head">
+        <div>
+          <div className="chips cron-chips">
+            <Chip color={type.color}>{type.label}</Chip>
+            <Chip title={task.schedule}><Clock size={12} aria-hidden />{describeSchedule(task.schedule_type, task.schedule)}</Chip>
+            {!task.enabled && <Chip color="var(--warning)">Sospesa</Chip>}
           </div>
-
-          {/* Title */}
-          <div style={{ fontSize: '14px', fontWeight: 600, color: '#ececf1', marginBottom: '3px' }}>
-            {task.name}
-          </div>
-          {task.description && (
-            <div style={{ fontSize: '12px', color: '#8c8c97' }}>{task.description}</div>
-          )}
+          <h3>{task.name}</h3>
+          {task.description && <p className="cron-desc">{task.description}</p>}
         </div>
-
-        {/* Expand toggle */}
         <button
-          onClick={() => setExpanded(e => !e)}
-          style={{ background: 'none', border: 'none', color: '#8c8c97', cursor: 'pointer', fontSize: '13px', padding: '2px 4px', flexShrink: 0 }}
-          title={expanded ? 'Chiudi' : 'Mostra i dettagli'}
-        >{expanded ? '▲' : '▼'}</button>
-      </div>
-
-      {/* Stats row */}
-      <div style={{ display: 'flex', gap: '16px', marginTop: '10px', fontSize: '11px', color: '#8c8c97' }}>
-        <div>
-          <span style={{ color: '#8c8c97' }}>Esecuzioni: </span>
-          <span style={{ color: '#a9a9b4', fontWeight: 600 }}>{task.run_count}</span>
-        </div>
-        <div>
-          <span style={{ color: '#8c8c97' }}>Ultima: </span>
-          <span style={{ color: '#a9a9b4' }}>{fmtDate(task.last_run_at)}</span>
-        </div>
-        <div>
-          <span style={{ color: '#8c8c97' }}>Prossima: </span>
-          <span style={{ color: task.enabled ? typeColor : '#8c8c97', fontWeight: 600 }}>
-            {task.enabled ? timeUntil(task.next_run_at) : '—'}
-          </span>
-          {task.enabled && task.next_run_at && (
-            <span style={{ color: '#8c8c97', marginLeft: '4px' }}>({fmtDate(task.next_run_at)})</span>
-          )}
-        </div>
-      </div>
-
-      {/* Action buttons */}
-      <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-        {/* Enable/Disable toggle */}
-        <button
+          className="icon-btn icon-btn--danger"
           disabled={busy}
-          onClick={async () => { setBusy(true); await onToggle(task.id, !task.enabled); setBusy(false) }}
-          style={{
-            fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-            background: task.enabled ? '#2e2e36' : '#052e16',
-            color: task.enabled ? '#8c8c97' : '#00a888',
-            border: `1px solid ${task.enabled ? '#8c8c97' : '#00a888'}`,
-          }}
-        >{task.enabled ? 'Sospendi' : 'Attiva'}</button>
-
-        {/* Manual trigger */}
-        <button
-          disabled={busy}
-          onClick={handleTrigger}
-          title="Esegui ora"
-          style={{
-            fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-            background: '#1a1a1e', color: typeColor, border: `1px solid ${typeColor}`,
-          }}
-        >{busy ? 'In corso…' : 'Esegui ora'}</button>
-
-        {/* Delete */}
-        <button
-          disabled={busy}
-          onClick={async () => {
-            if (!window.confirm(`Delete task "${task.name}"?`)) return
-            await onDelete(task.id)
-          }}
-          style={{
-            fontSize: '11px', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer',
-            background: 'none', color: '#8c8c97', border: '1px solid transparent',
-            marginLeft: 'auto',
-          }}
+          onClick={async () => { if (window.confirm(`Eliminare l’attività «${task.name}»?`)) await onDelete(task.id) }}
+          aria-label={`Elimina ${task.name}`}
           title="Elimina"
-        >🗑</button>
-      </div>
+        >
+          <Trash2 size={15} />
+        </button>
+      </header>
 
-      {/* Trigger result flash */}
-      {triggerResult && (
-        <div style={{
-          marginTop: '8px', padding: '6px 10px',
-          background: triggerResult.startsWith('✓') ? '#052e16' : '#450a0a',
-          borderRadius: '5px', fontSize: '11px',
-          color: triggerResult.startsWith('✓') ? '#00a888' : '#eb6263',
-          border: `1px solid ${triggerResult.startsWith('✓') ? '#00a888' : '#eb6263'}44`,
-        }}>
-          {triggerResult}
+      <dl className="cron-meta">
+        <div><dt>Esecuzioni</dt><dd>{fmtNumber(task.run_count)}</dd></div>
+        <div><dt>Ultima</dt><dd>{task.last_run_at ? fmtWhen(task.last_run_at) : 'mai'}</dd></div>
+        <div>
+          <dt>Prossima</dt>
+          <dd title={task.next_run_at ? new Date(task.next_run_at).toLocaleString('it-IT') : undefined}>
+            {task.enabled ? `${timeUntil(task.next_run_at)}${task.next_run_at ? ` · ${fmtWhen(task.next_run_at)}` : ''}` : 'sospesa'}
+          </dd>
         </div>
-      )}
+      </dl>
 
-      {/* Expanded details */}
-      {expanded && (
-        <div style={{ marginTop: '14px', borderTop: '1px solid #2e2e36', paddingTop: '12px' }}>
-          {/* Config */}
+      {outcome && <div className="cron-outcome"><Notice tone={outcome.ok ? 'good' : 'critical'}>{outcome.text}</Notice></div>}
+
+      <footer className="card-foot">
+        <button className="disclosure" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <ChevronDown size={15} aria-hidden />Dettagli ed esecuzioni
+        </button>
+        <span className="page-head-actions cron-actions">
+          <button className="btn btn--sm" disabled={busy} onClick={trigger}>
+            <Play size={13} aria-hidden />{busy ? 'In corso…' : 'Esegui ora'}
+          </button>
+          <button
+            className="btn btn--sm btn--quiet"
+            disabled={busy}
+            onClick={async () => { setBusy(true); try { await onToggle(task.id, !task.enabled) } finally { setBusy(false) } }}
+          >
+            {task.enabled ? <><Pause size={13} aria-hidden />Sospendi</> : <><Play size={13} aria-hidden />Riattiva</>}
+          </button>
+        </span>
+      </footer>
+
+      {open && (
+        <div className="cron-open">
           {Object.keys(task.task_config).length > 0 && (
-            <div style={{ marginBottom: '12px' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>
-                Configurazione
-              </div>
-              <pre style={{
-                background: '#121215', borderRadius: '5px', padding: '8px 10px',
-                fontSize: '11px', color: '#a9a9b4',
-                whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-                maxHeight: '120px', overflowY: 'auto',
-                border: '1px solid #2e2e36',
-              }}>
-                {JSON.stringify(task.task_config, null, 2)}
-              </pre>
-            </div>
+            <>
+              <h4 className="card-sub">Configurazione</h4>
+              <pre className="pre">{JSON.stringify(task.task_config, null, 2)}</pre>
+            </>
           )}
-
-          {/* Meta */}
-          <div style={{ display: 'flex', gap: '16px', fontSize: '11px', color: '#8c8c97', marginBottom: '10px' }}>
-            <span>Creata: {fmtDate(task.created_at)}</span>
-            <span>Modificata: {fmtDate(task.updated_at)}</span>
-            <span style={{ fontFamily: 'monospace' }}>ID: {task.id.slice(0, 8)}…</span>
-          </div>
-
-          {/* Run history */}
+          <h4 className="card-sub">Ultime esecuzioni</h4>
           <RunHistory taskId={task.id} />
+          <p className="row-meta cron-stamp">
+            Creata {fmtWhen(task.created_at)} · modificata {fmtWhen(task.updated_at)} · <span title={task.id}>id {task.id.slice(0, 8)}</span>
+          </p>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
-// ── New task form ──────────────────────────────────────────────────────────
-
-const SCHEDULE_PRESETS = [
-  { label: 'Ogni 5 minuti',   value: '300',        type: 'interval' as const },
-  { label: 'Ogni 30 minuti',  value: '1800',       type: 'interval' as const },
-  { label: 'Ogni ora',    value: '3600',       type: 'interval' as const },
+const PRESETS = [
+  { label: 'Ogni 5 minuti', value: '300', type: 'interval' as const },
+  { label: 'Ogni 30 minuti', value: '1800', type: 'interval' as const },
+  { label: 'Ogni ora', value: '3600', type: 'interval' as const },
   { label: 'Ogni 6 ore', value: '0 */6 * * *', type: 'cron' as const },
-  { label: 'Ogni giorno alle 3',  value: '0 3 * * *',  type: 'cron' as const },
-  { label: 'Personalizzata…',       value: '',           type: 'interval' as const },
+  { label: 'Ogni giorno alle 3', value: '0 3 * * *', type: 'cron' as const },
+  { label: 'Personalizzata', value: '', type: 'interval' as const },
 ]
+const CUSTOM = PRESETS[PRESETS.length - 1]
 
-function NewTaskForm({
-  taskTypes,
-  onSave,
-  onCancel,
-}: {
-  taskTypes: CronTaskTypeInfo[]
-  onSave: (data: CronTaskCreate) => Promise<void>
-  onCancel: () => void
-}) {
-  const [name, setName]               = useState('')
-  const [description, setDesc]        = useState('')
-  const [taskType, setTaskType]       = useState(taskTypes[0]?.type ?? 'llm_task')
-  const [preset, setPreset]           = useState(SCHEDULE_PRESETS[2])  // every hour default
-  const [customSchedule, setCustom]   = useState('')
-  const [scheduleType, setSType]      = useState<'cron' | 'interval'>('interval')
-  const [configText, setConfigText]   = useState('{}')
-  const [configError, setConfigErr]   = useState<string | null>(null)
-  const [busy, setBusy]               = useState(false)
+function NewTaskForm({ taskTypes, onSave, onCancel }: { taskTypes: CronTaskTypeInfo[]; onSave: (data: CronTaskCreate) => Promise<void>; onCancel: () => void }) {
+  const firstType = taskTypes[0]
+  const [name, setName] = useState('')
+  const [description, setDesc] = useState('')
+  const [taskType, setTaskType] = useState(firstType?.type ?? 'llm_task')
+  const [preset, setPreset] = useState(PRESETS[2])
+  const [custom, setCustom] = useState('')
+  const [customType, setCustomType] = useState<'cron' | 'interval'>('interval')
+  const [configText, setConfigText] = useState(() => JSON.stringify(firstType?.config_example ?? {}, null, 2))
+  const [configError, setConfigError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
-  // When a task type is selected, pre-fill the config example
-  const handleTypeChange = (t: string) => {
+  const changeType = (t: string) => {
     setTaskType(t)
-    const info = taskTypes.find(ti => ti.type === t)
-    if (info) {
-      setConfigText(JSON.stringify(info.config_example, null, 2))
-      setConfigErr(null)
-    }
+    const info = taskTypes.find((ti) => ti.type === t)
+    if (info) { setConfigText(JSON.stringify(info.config_example, null, 2)); setConfigError(null) }
   }
 
-  const handlePreset = (p: typeof SCHEDULE_PRESETS[0]) => {
-    setPreset(p)
-    if (p.value) {
-      setSType(p.type)
-      setCustom(p.value)
-    }
-  }
+  const schedule = preset === CUSTOM ? custom.trim() : preset.value
+  const scheduleType = preset === CUSTOM ? customType : preset.type
 
-  const resolvedSchedule = preset.value ? preset.value : customSchedule
-  const resolvedType     = preset.value ? preset.type  : scheduleType
-
-  const handleSave = async () => {
-    let config: Record<string, unknown> = {}
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    let config: Record<string, unknown>
     try {
       config = JSON.parse(configText)
-      setConfigErr(null)
-    } catch (e) {
-      setConfigErr(e instanceof Error ? e.message : 'JSON non valido')
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : 'JSON non valido')
       return
     }
     setBusy(true)
+    setSaveError(null)
     try {
-      await onSave({
-        name: name.trim(),
-        description: description.trim(),
-        schedule_type: resolvedType,
-        schedule: resolvedSchedule,
-        task_type: taskType,
-        task_config: config,
-        enabled: true,
-      })
+      await onSave({ name: name.trim(), description: description.trim(), schedule_type: scheduleType, schedule, task_type: taskType, task_config: config, enabled: true })
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
   }
 
-  const canSave = name.trim() && resolvedSchedule.trim() && !configError
-
   return (
-    <div style={{
-      background: '#1a1a1e', border: '1px solid #06b6d444',
-      borderRadius: '10px', padding: '16px', marginBottom: '14px',
-    }}>
-      <div style={{ fontSize: '12px', fontWeight: 700, color: '#338ced', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '.06em' }}>
-        Nuova attività
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        {/* Name */}
-        <div>
-          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Nome *</label>
-          <input
-            value={name}
-            onChange={e => setName(e.target.value)}
-            placeholder="Nome…"
-            style={inputStyle}
-          />
+    <section className="card">
+      <header className="card-head"><div><h3>Nuova attività</h3><p>Parte da sola all’orario scelto, anche mentre non usi ECHO</p></div></header>
+      <form className="form" onSubmit={save}>
+        <div className="form-row">
+          <label className="field"><span>Nome</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+          <label className="field"><span>Descrizione</span><input className="input" value={description} onChange={(e) => setDesc(e.target.value)} placeholder="Facoltativa" /></label>
         </div>
-
-        {/* Description */}
-        <div>
-          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Descrizione</label>
-          <input
-            value={description}
-            onChange={e => setDesc(e.target.value)}
-            placeholder="Facoltativa…"
-            style={inputStyle}
-          />
-        </div>
-
-        {/* Task type */}
-        <div>
-          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Tipo *</label>
-          <select
-            value={taskType}
-            onChange={e => handleTypeChange(e.target.value)}
-            style={{ ...inputStyle, cursor: 'pointer' }}
-          >
-            {taskTypes.map(t => (
-              <option key={t.type} value={t.type}>{t.type.replace(/_/g, ' ')}</option>
-            ))}
+        <label className="field">
+          <span>Che cosa fa</span>
+          <select className="input" value={taskType} onChange={(e) => changeType(e.target.value)}>
+            {taskTypes.map((t) => <option key={t.type} value={t.type}>{typeOf(t.type).label}</option>)}
           </select>
-          {/* Description of selected type */}
-          <div style={{ fontSize: '11px', color: '#8c8c97', marginTop: '4px' }}>
-            {taskTypes.find(t => t.type === taskType)?.description}
-          </div>
-        </div>
-
-        {/* Schedule presets */}
-        <div>
-          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Quando *</label>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
-            {SCHEDULE_PRESETS.map(p => (
-              <button
-                key={p.label}
-                onClick={() => handlePreset(p)}
-                style={{
-                  fontSize: '11px', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer',
-                  background: preset.label === p.label ? '#06b6d422' : '#2e2e36',
-                  color: preset.label === p.label ? '#338ced' : '#8c8c97',
-                  border: `1px solid ${preset.label === p.label ? '#338ced' : '#8c8c97'}`,
-                }}
-              >{p.label}</button>
+          <small>{taskTypes.find((t) => t.type === taskType)?.description}</small>
+        </label>
+        <div className="field">
+          <span>Quando</span>
+          <div className="chips" role="group" aria-label="Quando">
+            {PRESETS.map((p) => (
+              <button type="button" key={p.label} className="btn btn--sm" aria-pressed={preset === p} onClick={() => setPreset(p)}>{p.label}</button>
             ))}
           </div>
-
-          {/* Custom schedule inputs (when "Personalizzata…" selected) */}
-          {preset.label === 'Custom…' && (
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <select
-                value={scheduleType}
-                onChange={e => setSType(e.target.value as 'cron' | 'interval')}
-                style={{ ...inputStyle, width: '90px' }}
-              >
+          {preset === CUSTOM && (
+            <div className="input-row">
+              <select className="input cron-unit" value={customType} onChange={(e) => setCustomType(e.target.value as 'cron' | 'interval')} aria-label="Tipo di orario">
                 <option value="interval">Intervallo</option>
-                <option value="cron">Cron</option>
+                <option value="cron">Espressione cron</option>
               </select>
               <input
-                value={customSchedule}
-                onChange={e => setCustom(e.target.value)}
-                placeholder={scheduleType === 'interval' ? 'Secondi (es. 3600)' : 'Cron (es. 0 */6 * * *)'}
-                style={{ ...inputStyle, flex: 1 }}
+                className="input input--code"
+                value={custom}
+                onChange={(e) => setCustom(e.target.value)}
+                placeholder={customType === 'interval' ? 'Secondi, per esempio 3600' : 'Per esempio 0 */6 * * *'}
+                aria-label="Orario"
               />
             </div>
           )}
-
-          {resolvedSchedule && (
-            <div style={{ fontSize: '11px', color: '#8c8c97', marginTop: '4px', fontFamily: 'monospace' }}>
-              ↻ {resolvedType} · {resolvedSchedule}
-            </div>
-          )}
+          {schedule && <small>{describeSchedule(scheduleType, schedule)}</small>}
         </div>
-
-        {/* Config JSON */}
-        <div>
-          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>
-            Configurazione (JSON)
-          </label>
-          <textarea
-            value={configText}
-            onChange={e => { setConfigText(e.target.value); setConfigErr(null) }}
-            rows={5}
-            spellCheck={false}
-            style={{
-              ...inputStyle,
-              fontFamily: 'monospace', fontSize: '11px',
-              resize: 'vertical', minHeight: '80px',
-            }}
-          />
-          {configError && (
-            <div style={{ fontSize: '11px', color: '#eb6263', marginTop: '4px' }}>✕ {configError}</div>
-          )}
+        <label className="field">
+          <span>Configurazione (JSON)</span>
+          <textarea className="input input--code" rows={5} spellCheck={false} value={configText} onChange={(e) => { setConfigText(e.target.value); setConfigError(null) }} />
+          {configError && <small className="text-critical">JSON non valido: {configError}</small>}
+        </label>
+        {saveError && <Notice tone="critical">L’attività non è stata creata. {saveError}</Notice>}
+        <div className="page-head-actions">
+          <button className="btn btn--primary" disabled={!name.trim() || !schedule || busy}>{busy ? 'Creazione…' : 'Crea l’attività'}</button>
+          <button type="button" className="btn btn--quiet" onClick={onCancel}>Annulla</button>
         </div>
-
-        {/* Buttons */}
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            disabled={!canSave || busy}
-            onClick={handleSave}
-            style={{
-              fontSize: '12px', padding: '5px 16px', borderRadius: '5px', cursor: 'pointer',
-              background: '#06b6d422', color: '#338ced', border: '1px solid #338ced',
-              opacity: !canSave || busy ? 0.5 : 1,
-            }}
-          >{busy ? 'Creazione…' : 'Crea'}</button>
-          <button
-            onClick={onCancel}
-            style={{
-              fontSize: '12px', padding: '5px 14px', borderRadius: '5px', cursor: 'pointer',
-              background: '#2e2e36', color: '#8c8c97', border: '1px solid #3a3a44',
-            }}
-          >Annulla</button>
-        </div>
-      </div>
-    </div>
+      </form>
+    </section>
   )
 }
 
-const inputStyle: React.CSSProperties = {
-  width: '100%', boxSizing: 'border-box',
-  background: '#2e2e36', border: '1px solid #3a3a44',
-  borderRadius: '5px', color: '#ececf1',
-  padding: '6px 10px', fontSize: '12px',
-  outline: 'none',
-}
-
-// ── Summary stats bar ──────────────────────────────────────────────────────
-
-function SummaryBar({ tasks }: { tasks: CronTask[] }) {
-  const enabled = tasks.filter(t => t.enabled).length
-  const typeCounts = tasks.reduce<Record<string, number>>((acc, t) => {
-    acc[t.task_type] = (acc[t.task_type] ?? 0) + 1
-    return acc
-  }, {})
-  const totalRuns = tasks.reduce((s, t) => s + t.run_count, 0)
-
-  return (
-    <div style={{
-      display: 'flex', gap: '16px', flexWrap: 'wrap',
-      background: '#1a1a1e', borderRadius: '8px',
-      padding: '10px 14px', marginBottom: '16px',
-      border: '1px solid #2e2e36', fontSize: '12px', color: '#8c8c97',
-    }}>
-      <div>
-        <span style={{ color: '#8c8c97' }}>Totale: </span>
-        <span style={{ color: '#ececf1', fontWeight: 700 }}>{tasks.length}</span>
-      </div>
-      <div>
-        <span style={{ color: '#8c8c97' }}>Attive: </span>
-        <span style={{ color: '#00a888', fontWeight: 700 }}>{enabled}</span>
-      </div>
-      <div>
-        <span style={{ color: '#8c8c97' }}>Sospese: </span>
-        <span style={{ color: '#8c8c97', fontWeight: 700 }}>{tasks.length - enabled}</span>
-      </div>
-      <div>
-        <span style={{ color: '#8c8c97' }}>Esecuzioni: </span>
-        <span style={{ color: '#a9a9b4', fontWeight: 700 }}>{totalRuns}</span>
-      </div>
-      {/* Type breakdown */}
-      <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-        {Object.entries(typeCounts).map(([type, count]) => (
-          <span key={type} style={{
-            fontSize: '11px', padding: '1px 6px', borderRadius: '4px',
-            background: `${TASK_TYPE_COLOR[type] ?? '#a9a9b4'}18`,
-            color: TASK_TYPE_COLOR[type] ?? '#a9a9b4',
-            fontWeight: 600,
-          }}>{type.replace(/_/g, ' ')}: {count}</span>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ── Main panel ─────────────────────────────────────────────────────────────
+const FILTERS = [['all', 'Tutte'], ['enabled', 'Attive'], ['disabled', 'Sospese']] as const
 
 export default function CronPanel({ active }: { active: boolean }) {
-  const [tasks, setTasks]             = useState<CronTask[]>([])
-  const [taskTypes, setTaskTypes]     = useState<CronTaskTypeInfo[]>([])
-  const [error, setError]             = useState<string | null>(null)
-  const [loading, setLoading]         = useState(false)
-  const [showNewForm, setShowNewForm] = useState(false)
-  const [filter, setFilter]           = useState<'all' | 'enabled' | 'disabled'>('all')
-  const intervalRef                   = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [tasks, setTasks] = useState<CronTask[] | null>(null)
+  const [taskTypes, setTaskTypes] = useState<CronTaskTypeInfo[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [showForm, setShowForm] = useState(false)
+  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('all')
 
   const load = async () => {
+    setLoading(true)
     try {
-      setLoading(true)
       const [t, tt] = await Promise.all([fetchCronTasks(), fetchCronTaskTypes()])
       setTasks(t)
       setTaskTypes(tt.task_types)
@@ -651,137 +330,76 @@ export default function CronPanel({ active }: { active: boolean }) {
   }
 
   useEffect(() => {
-    if (!active) { intervalRef.current && clearInterval(intervalRef.current); return }
+    if (!active) return
     load()
-    intervalRef.current = setInterval(load, 10_000)
-    return () => { intervalRef.current && clearInterval(intervalRef.current) }
+    const id = setInterval(load, 10_000)
+    return () => clearInterval(id)
   }, [active])
 
-  const handleCreate = async (data: CronTaskCreate) => {
-    await createCronTask(data)
-    setShowNewForm(false)
-    await load()
+  const handlers: TaskHandlers = {
+    onToggle: async (id, enable) => { await (enable ? enableCronTask(id) : disableCronTask(id)); await load() },
+    onDelete: async (id) => { await deleteCronTask(id); await load() },
+    onTrigger: async (id) => {
+      const res = await triggerCronTask(id)
+      await load()
+      const r = res.result ?? res.status
+      return typeof r === 'string' ? r : JSON.stringify(r)
+    },
   }
 
-  const handleToggle = async (id: string, enable: boolean) => {
-    if (enable) await enableCronTask(id)
-    else await disableCronTask(id)
-    await load()
-  }
-
-  const handleDelete = async (id: string) => {
-    await deleteCronTask(id)
-    await load()
-  }
-
-  const handleTrigger = async (id: string) => {
-    const res = await triggerCronTask(id)
-    await load()
-    return JSON.stringify(res.result ?? res.status)
-  }
-
-  const filteredTasks = tasks.filter(t => {
-    if (filter === 'enabled')  return t.enabled
-    if (filter === 'disabled') return !t.enabled
-    return true
-  })
+  const all = tasks ?? []
+  const enabled = all.filter((t) => t.enabled)
+  const counts = { all: all.length, enabled: enabled.length, disabled: all.length - enabled.length }
+  const shown = all.filter((t) => filter === 'all' || (filter === 'enabled') === t.enabled)
+  const next = [...enabled].filter((t) => t.next_run_at).sort((a, b) => a.next_run_at!.localeCompare(b.next_run_at!))[0]
 
   return (
-    <div style={{ height: '100%', overflow: 'auto', padding: '20px', fontFamily: 'inherit' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-        <div>
-          <div style={{ fontSize: '16px', fontWeight: 700, color: '#ececf1' }}>Attività</div>
-          <div style={{ fontSize: '11px', color: '#8c8c97' }}>
-            ECHO le esegue da solo agli orari indicati
+    <div className="page">
+      <PageHead title="Attività" sub="ECHO le esegue da solo agli orari indicati">
+        <button className="icon-btn" onClick={load} disabled={loading} aria-label="Aggiorna" title="Aggiorna">
+          <RefreshCw size={15} className={loading ? 'spin' : undefined} />
+        </button>
+        <button className="btn btn--primary" onClick={() => setShowForm((f) => !f)}><Plus size={15} aria-hidden />Nuova attività</button>
+      </PageHead>
+
+      {error && <Notice tone="critical" action={<button className="btn" onClick={load}>Riprova</button>}>Le attività non si sono caricate. {error}</Notice>}
+
+      {all.length > 0 && (
+        <div className="kpi-row">
+          <KpiTile label="Attività" value={fmtNumber(all.length)} note={`${counts.enabled} attive, ${counts.disabled} sospese`} />
+          <KpiTile label="Esecuzioni" value={fmtNumber(all.reduce((s, t) => s + t.run_count, 0))} note="da quando esistono" />
+          <KpiTile label="Prossima" value={next ? timeUntil(next.next_run_at).replace(/^tra /, '') : 'nessuna'} note={next ? next.name : 'nessuna attività attiva'} />
+        </div>
+      )}
+
+      <div className="stack">
+        {showForm && <NewTaskForm taskTypes={taskTypes} onSave={async (d) => { await createCronTask(d); setShowForm(false); await load() }} onCancel={() => setShowForm(false)} />}
+
+        {all.length > 1 && (
+          <div className="toolbar cron-toolbar">
+            <div className="segmented" role="group" aria-label="Quali attività mostrare">
+              {FILTERS.map(([k, label]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} {counts[k]}</button>)}
+            </div>
           </div>
-        </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            onClick={() => load()}
-            disabled={loading}
-            style={{
-              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '6px',
-              color: '#8c8c97', cursor: 'pointer', padding: '4px 10px', fontSize: '12px',
-            }}
-          >Aggiorna</button>
-          <button
-            onClick={() => setShowNewForm(f => !f)}
-            style={{
-              background: '#06b6d422', border: '1px solid #338ced', borderRadius: '6px',
-              color: '#338ced', cursor: 'pointer', padding: '4px 12px', fontSize: '12px', fontWeight: 600,
-            }}
-          >Nuova attività</button>
-        </div>
+        )}
+
+        {tasks && shown.length === 0 && !showForm && (
+          <section className="card">
+            {all.length === 0 ? (
+              <EmptyState
+                icon={<CalendarClock size={20} />}
+                title="Nessuna attività pianificata"
+                action={<button className="btn" onClick={() => setShowForm(true)}><Plus size={15} aria-hidden />Nuova attività</button>}
+              >
+                Un’attività ripete un compito da sola: una riflessione ogni notte, una ricerca ogni ora.
+              </EmptyState>
+            ) : <div className="card-empty">Nessuna attività con questo filtro.</div>}
+          </section>
+        )}
+
+        {shown.map((t) => <TaskCard key={t.id} task={t} {...handlers} />)}
       </div>
-
-      {/* Error */}
-      {error && (
-        <div style={{
-          background: '#450a0a', border: '1px solid #eb6263',
-          borderRadius: '6px', padding: '10px', color: '#eb6263',
-          marginBottom: '12px', fontSize: '12px',
-        }}>
-          {error}
-        </div>
-      )}
-
-      {/* New task form */}
-      {showNewForm && (
-        <NewTaskForm
-          taskTypes={taskTypes}
-          onSave={handleCreate}
-          onCancel={() => setShowNewForm(false)}
-        />
-      )}
-
-      {/* Summary */}
-      {tasks.length > 0 && <SummaryBar tasks={tasks} />}
-
-      {/* Filter tabs */}
-      {tasks.length > 0 && (
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '14px' }}>
-          {(['all', 'enabled', 'disabled'] as const).map(f => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              style={{
-                fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: filter === f ? '#1e3a5f' : '#2e2e36',
-                color: filter === f ? '#338ced' : '#8c8c97',
-                border: `1px solid ${filter === f ? '#338ced' : '#8c8c97'}`,
-                textTransform: 'capitalize',
-              }}
-            >{f} {f === 'all' ? `(${tasks.length})` : f === 'enabled' ? `(${tasks.filter(t => t.enabled).length})` : `(${tasks.filter(t => !t.enabled).length})`}</button>
-          ))}
-        </div>
-      )}
-
-      {/* Empty state */}
-      {filteredTasks.length === 0 && !loading && (
-        <div style={{
-          textAlign: 'center', color: '#8c8c97', padding: '48px 20px',
-          border: '1px dashed #2e2e36', borderRadius: '10px',
-        }}>
-          <div style={{ fontSize: '36px', marginBottom: '10px' }}>⏱</div>
-          <div style={{ fontSize: '13px', lineHeight: 1.6 }}>
-            {tasks.length === 0
-              ? <>Nessuna attività pianificata.<br />Usa <strong style={{ color: '#338ced' }}>Nuova attività</strong> per creare la prima.</>
-              : 'Nessuna attività con questo filtro.'}
-          </div>
-        </div>
-      )}
-
-      {/* Task list */}
-      {filteredTasks.map(task => (
-        <TaskCard
-          key={task.id}
-          task={task}
-          onToggle={handleToggle}
-          onDelete={handleDelete}
-          onTrigger={handleTrigger}
-        />
-      ))}
+      {!tasks && !error && <div className="loading">Caricamento…</div>}
     </div>
   )
 }

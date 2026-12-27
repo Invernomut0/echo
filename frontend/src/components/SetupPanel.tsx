@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type React from 'react'
+import type { ReactNode } from 'react'
 import {
-  CheckCircle,
+  Check,
+  CheckCircle2,
   Clipboard,
   ClipboardCheck,
   ExternalLink,
   GitBranch,
-  Loader,
-  Network,
+  KeyRound,
+  Loader2,
   Plus,
   Power,
   RefreshCw,
   Server,
-  Settings,
   Shield,
   Trash2,
-  XCircle,
   Zap,
 } from 'lucide-react'
 import {
@@ -39,47 +40,42 @@ import {
   type SetupConfig,
   type TelegramTestResponse,
 } from '../api'
+import { Card, Chip, EmptyState, Notice } from './ui'
+import '../css/setup.css'
+
+type Save = (updates: Partial<SetupConfig>) => Promise<void>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sub-components
+// Small parts
 // ─────────────────────────────────────────────────────────────────────────────
 
-function SectionCard({
-  icon,
-  title,
-  subtitle,
-  children,
-}: {
-  icon: React.ReactNode
-  title: string
-  subtitle?: string
-  children: React.ReactNode
-}) {
+/** A labelled control, with an optional line under it. */
+function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="setup-card">
-      <div className="setup-card-header">
-        <span className="setup-card-icon">{icon}</span>
-        <div>
-          <h3 className="setup-card-title">{title}</h3>
-          {subtitle && <p className="setup-card-subtitle">{subtitle}</p>}
-        </div>
-      </div>
-      <div className="setup-card-body">{children}</div>
-    </div>
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
   )
 }
 
-function StatusBadge({ ok, label }: { ok: boolean | null; label: string }) {
-  if (ok === null)
-    return <span className="setup-badge setup-badge--idle">{label}</span>
-  return ok ? (
-    <span className="setup-badge setup-badge--ok">
-      <CheckCircle size={12} /> {label}
-    </span>
-  ) : (
-    <span className="setup-badge setup-badge--err">
-      <XCircle size={12} /> {label}
-    </span>
+function Spinner({ size = 14 }: { size?: number }) {
+  return <Loader2 size={size} className="spin" aria-hidden />
+}
+
+/** Save button with the “Salvato” state next to it. */
+function SaveFoot({ dirty, saving, onSave, showSaved = true }: { dirty: boolean; saving: boolean; onSave: () => void; showSaved?: boolean }) {
+  return (
+    <div className="card-foot">
+      <button className="btn btn--primary" onClick={onSave} disabled={!dirty || saving}>
+        {saving && <Spinner />}
+        Salva
+      </button>
+      {!dirty && showSaved && (
+        <span className="status"><span className="dot dot--good" />Salvato</span>
+      )}
+    </div>
   )
 }
 
@@ -92,94 +88,73 @@ function CopyButton({ text }: { text: string }) {
     })
   }
   return (
-    <button className="setup-copy-btn" onClick={copy} title="Copia">
-      {copied ? <ClipboardCheck size={14} /> : <Clipboard size={14} />}
+    <button type="button" className="btn btn--sm" onClick={copy}>
+      {copied ? <ClipboardCheck size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
       {copied ? 'Copiato' : 'Copia'}
     </button>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Provider selection section
+// Provider selection
 // ─────────────────────────────────────────────────────────────────────────────
 
-function ProviderSection({
-  activeProvider,
-  onSelect,
-  saving,
-}: {
+const PROVIDERS: { id: SetupConfig['llm_provider']; icon: typeof Zap; name: string; desc: string }[] = [
+  { id: 'opencode', icon: Zap, name: 'OpenCode', desc: 'Cloud · Big Pickle e altri' },
+  { id: 'openrouter', icon: Zap, name: 'OpenRouter', desc: 'Cloud · oltre 300 modelli' },
+  { id: 'cerebras', icon: Zap, name: 'Cerebras', desc: 'Cloud · gratuito · 1800 token/s' },
+  { id: 'unsloth', icon: Zap, name: 'Unsloth Studio', desc: 'Locale · localhost:2242' },
+  { id: 'lm_studio', icon: Server, name: 'LM Studio', desc: 'Locale · compatibile OpenAI' },
+  { id: 'ollama', icon: Power, name: 'Ollama', desc: 'Locale · llama3, mistral…' },
+  { id: 'openai', icon: Zap, name: 'OpenAI', desc: 'Cloud · GPT-4o, o3…' },
+  { id: 'groq', icon: Zap, name: 'Groq', desc: 'Cloud · Llama 3 molto veloce' },
+  { id: 'anthropic', icon: Shield, name: 'Anthropic', desc: 'Cloud · Claude Haiku, Sonnet, Opus' },
+  { id: 'copilot', icon: GitBranch, name: 'GitHub Copilot', desc: 'Cloud · GPT-4o, Claude e altri' },
+]
+
+function ProviderSection({ activeProvider, onSelect, saving }: {
   activeProvider: SetupConfig['llm_provider']
   onSelect: (p: SetupConfig['llm_provider']) => void
   saving: boolean
 }) {
-  const tiles: { id: SetupConfig['llm_provider']; icon: React.ReactNode; name: string; desc: string }[] = [
-    { id: 'opencode',   icon: <Zap size={22} className="provider-tile-icon" />,     name: 'OpenCode',        desc: 'Cloud · Big Pickle e altri' },
-    { id: 'openrouter', icon: <Zap size={22} className="provider-tile-icon" />,     name: 'OpenRouter',      desc: 'Cloud · oltre 300 modelli' },
-    { id: 'cerebras',   icon: <Zap size={22} className="provider-tile-icon" />,     name: 'Cerebras',        desc: 'Cloud · gratuito · 1800 token/s' },
-    { id: 'unsloth',    icon: <Zap size={22} className="provider-tile-icon" />,     name: 'Unsloth Studio',  desc: 'Locale · localhost:2242' },
-    { id: 'lm_studio',  icon: <Server size={22} className="provider-tile-icon" />,  name: 'LM Studio',       desc: 'Locale · compatibile OpenAI' },
-    { id: 'ollama',     icon: <Power size={22} className="provider-tile-icon" />,   name: 'Ollama',          desc: 'Locale · llama3, mistral…' },
-    { id: 'openai',     icon: <Zap size={22} className="provider-tile-icon" />,     name: 'OpenAI',          desc: 'Cloud · GPT-4o, o3…' },
-    { id: 'groq',       icon: <Zap size={22} className="provider-tile-icon" />,     name: 'Groq',            desc: 'Cloud · Llama 3 molto veloce' },
-    { id: 'anthropic',  icon: <Shield size={22} className="provider-tile-icon" />,  name: 'Anthropic',       desc: 'Cloud · Claude Haiku, Sonnet, Opus' },
-    { id: 'copilot',    icon: <GitBranch size={22} className="provider-tile-icon" />, name: 'GitHub Copilot', desc: 'Cloud · GPT-4o, Claude e altri' },
-  ]
-
   return (
-    <SectionCard
-      icon={<Settings size={18} />}
-      title="Modello"
-      subtitle="Il servizio che genera le risposte di ECHO"
-    >
-      <div className="provider-tiles">
-        {tiles.map((t) => (
-          <button
-            key={t.id}
-            className={`provider-tile${activeProvider === t.id ? ' provider-tile--active' : ''}`}
-            onClick={() => onSelect(t.id)}
-            disabled={saving}
-          >
-            {t.icon}
-            <div className="provider-tile-info">
-              <span className="provider-tile-name">{t.name}</span>
-              <span className="provider-tile-desc">{t.desc}</span>
-            </div>
-            {activeProvider === t.id && <CheckCircle size={15} className="provider-tile-check" />}
-          </button>
-        ))}
+    <Card title="Modello" sub="Il servizio che genera le risposte di ECHO">
+      <div className="setup-providers" role="group" aria-label="Servizio del modello">
+        {PROVIDERS.map(({ id, icon: Icon, name, desc }) => {
+          const active = activeProvider === id
+          return (
+            <button key={id} className="setup-provider" aria-pressed={active} onClick={() => onSelect(id)} disabled={saving}>
+              <Icon size={18} aria-hidden />
+              <span>
+                <strong>{name}</strong>
+                <small>{desc}</small>
+              </span>
+              {active && <Check size={15} className="setup-provider-check" aria-hidden />}
+            </button>
+          )
+        })}
       </div>
-    </SectionCard>
+    </Card>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LM Studio section
+// LM Studio
 // ─────────────────────────────────────────────────────────────────────────────
 
-function LMStudioSection({
-  config,
-  onSave,
-}: {
-  config: SetupConfig
-  onSave: (updates: Partial<SetupConfig>) => Promise<void>
-}) {
+function LMStudioSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [baseUrl, setBaseUrl] = useState(config.lm_studio_base_url)
   const [model, setModel] = useState(config.lm_studio_model)
   const [embedModel, setEmbedModel] = useState(config.lm_studio_embedding_model)
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [testResult, setTestResult] = useState<{
-    ok: boolean
-    models?: string[]
-    error?: string
-  } | null>(null)
+  const [testResult, setTestResult] = useState<{ ok: boolean; models?: string[]; error?: string } | null>(null)
 
   const handleTest = async () => {
     setTesting(true)
     setTestResult(null)
     try {
-      const r = await testLMStudio(baseUrl)
-      setTestResult(r)
+      setTestResult(await testLMStudio(baseUrl))
     } catch (e) {
       setTestResult({ ok: false, error: String(e) })
     } finally {
@@ -190,11 +165,7 @@ function LMStudioSection({
   const handleSave = async () => {
     setSaving(true)
     try {
-      await onSave({
-        lm_studio_base_url: baseUrl,
-        lm_studio_model: model,
-        lm_studio_embedding_model: embedModel,
-      })
+      await onSave({ lm_studio_base_url: baseUrl, lm_studio_model: model, lm_studio_embedding_model: embedModel })
     } finally {
       setSaving(false)
     }
@@ -206,119 +177,64 @@ function LMStudioSection({
     embedModel !== config.lm_studio_embedding_model
 
   return (
-    <SectionCard
-      icon={<Server size={18} />}
-      title="LM Studio"
-      subtitle="Modelli in esecuzione su questo computer"
-    >
-      <div className="setup-field-group">
-        <label className="setup-label">Indirizzo dell’API</label>
-        <div className="setup-input-row">
-          <input
-            className="setup-input"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="http://localhost:1234/v1"
-          />
-          <button className="setup-btn setup-btn--secondary" onClick={handleTest} disabled={testing}>
-            {testing ? <Loader size={14} className="spin" /> : <RefreshCw size={14} />}
-            Prova
-          </button>
-        </div>
-        {testResult && (
-          <div className={`setup-test-result ${testResult.ok ? 'ok' : 'err'}`}>
-            {testResult.ok ? (
-              <>
-                <CheckCircle size={14} />
-                <span>Collegato, modelli caricati: {testResult.models?.length ?? 0}</span>
-                {testResult.models && testResult.models.length > 0 && (
-                  <div className="setup-model-list">
-                    {testResult.models.map((m) => (
-                      <span key={m} className="setup-model-tag">
-                        {m}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <XCircle size={14} />
-                <span>{testResult.error}</span>
-              </>
-            )}
+    <Card title="LM Studio" sub="Modelli in esecuzione su questo computer">
+      <div className="form">
+        <Field label="Indirizzo dell’API">
+          <div className="input-row">
+            <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://localhost:1234/v1" />
+            <button className="btn" onClick={handleTest} disabled={testing}>
+              {testing ? <Spinner /> : <RefreshCw size={14} aria-hidden />}
+              Prova
+            </button>
           </div>
-        )}
+        </Field>
+        {testResult && (testResult.ok ? (
+          <Notice tone="good">
+            Collegato, modelli caricati: {testResult.models?.length ?? 0}
+            {testResult.models && testResult.models.length > 0 && (
+              <div className="chips setup-notice-chips">
+                {testResult.models.map((m) => <Chip key={m}>{m}</Chip>)}
+              </div>
+            )}
+          </Notice>
+        ) : (
+          <Notice tone="critical">{testResult.error}</Notice>
+        ))}
+        <Field label="Modello per la chat">
+          <input className="input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="nome-del-modello" />
+        </Field>
+        <Field label="Modello per l’indice dei ricordi">
+          <input className="input" value={embedModel} onChange={(e) => setEmbedModel(e.target.value)} placeholder="nome-del-modello-di-embedding" />
+        </Field>
       </div>
-
-      <div className="setup-field-group">
-        <label className="setup-label">Modello per la chat</label>
-        <input
-          className="setup-input"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          placeholder="model-name"
-        />
-      </div>
-
-      <div className="setup-field-group">
-        <label className="setup-label">Modello per l’indice dei ricordi</label>
-        <input
-          className="setup-input"
-          value={embedModel}
-          onChange={(e) => setEmbedModel(e.target.value)}
-          placeholder="embedding-model-name"
-        />
-      </div>
-
-      <div className="setup-actions">
-        <button
-          className="setup-btn setup-btn--primary"
-          onClick={handleSave}
-          disabled={!dirty || saving}
-        >
-          {saving ? <Loader size={14} className="spin" /> : <Settings size={14} />}
-          Salva
-        </button>
-        {!dirty && (
-          <span className="setup-saved-label">
-            <CheckCircle size={12} /> Salvato
-          </span>
-        )}
-      </div>
-    </SectionCard>
+      <SaveFoot dirty={dirty} saving={saving} onSave={handleSave} />
+    </Card>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Generic API-key + model section (reused by OpenAI / Groq / Anthropic)
+// Generic API-key + model section
 // ─────────────────────────────────────────────────────────────────────────────
 
 function ApiKeySection({
-  icon,
   title,
   subtitle,
-  apiKeyLabel,
   apiKeyPlaceholder,
   apiKeyValue,
-  modelLabel,
   modelValue,
   modelPlaceholder,
   modelSuggestions,
   extraFields,
   onSave,
 }: {
-  icon: React.ReactNode
   title: string
   subtitle: string
-  apiKeyLabel: string
   apiKeyPlaceholder: string
   apiKeyValue: string
-  modelLabel: string
   modelValue: string
   modelPlaceholder: string
   modelSuggestions: string[]
-  extraFields?: React.ReactNode
+  extraFields?: ReactNode
   onSave: (apiKey: string, model: string) => Promise<void>
 }) {
   const [apiKey, setApiKey] = useState(apiKeyValue === '***' ? '' : apiKeyValue)
@@ -334,83 +250,46 @@ function ApiKeySection({
   const listId = `model-list-${title.replace(/\s/g, '-').toLowerCase()}`
 
   return (
-    <SectionCard icon={icon} title={title} subtitle={subtitle}>
-      <div className="setup-field-group">
-        <label className="setup-label">{apiKeyLabel}</label>
-        <input
-          className="setup-input"
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder={apiKeyPlaceholder}
-          autoComplete="off"
-        />
-        {apiKeyValue === '***' && (
-          <p className="setup-mcp-hint" style={{ color: '#00a888' }}>
-            <CheckCircle size={11} style={{ display: 'inline', marginRight: 4 }} />
-            Chiave salvata. Scrivine una nuova per cambiarla
-          </p>
-        )}
-      </div>
-
-      <div className="setup-field-group">
-        <label className="setup-label">{modelLabel}</label>
-        <input
-          className="setup-input"
-          list={listId}
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          placeholder={modelPlaceholder}
-        />
+    <Card title={title} sub={subtitle}>
+      <div className="form">
+        <Field label="Chiave API" hint={apiKeyValue === '***' ? 'Chiave salvata. Scrivine una nuova per cambiarla' : undefined}>
+          <input
+            className="input"
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={apiKeyPlaceholder}
+            autoComplete="off"
+          />
+        </Field>
+        <Field label="Modello">
+          <input className="input" list={listId} value={model} onChange={(e) => setModel(e.target.value)} placeholder={modelPlaceholder} />
+        </Field>
         <datalist id={listId}>
           {modelSuggestions.map((m) => <option key={m} value={m} />)}
         </datalist>
+        {extraFields}
       </div>
-
-      {extraFields}
-
-      <div className="setup-actions">
-        <button
-          className="setup-btn setup-btn--primary"
-          onClick={handleSave}
-          disabled={!dirty || saving}
-        >
-          {saving ? <Loader size={14} className="spin" /> : <Settings size={14} />}
-          Salva
-        </button>
-        {!dirty && apiKeyValue === '***' && (
-          <span className="setup-saved-label"><CheckCircle size={12} /> Salvato</span>
-        )}
-      </div>
-    </SectionCard>
+      <SaveFoot dirty={dirty} saving={saving} onSave={handleSave} showSaved={apiKeyValue === '***'} />
+    </Card>
   )
 }
 
-function OpenCodeSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function OpenCodeSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [baseUrl, setBaseUrl] = useState(config.opencode_base_url || 'https://opencode.ai/zen/v1')
   return (
     <ApiKeySection
-      icon={<Zap size={18} />}
       title="OpenCode"
       subtitle="La chiave si crea su opencode.ai"
-      apiKeyLabel="API Key"
       apiKeyPlaceholder="sk-..."
       apiKeyValue={config.opencode_api_key}
-      modelLabel="Modello"
       modelValue={config.opencode_model || 'big-pickle'}
       modelPlaceholder="big-pickle"
       modelSuggestions={['big-pickle']}
       extraFields={
-        <div className="setup-field-group">
-          <label className="setup-label">Indirizzo</label>
-          <input
-            className="setup-input"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://opencode.ai/zen/v1"
-          />
-          <p className="setup-mcp-hint">Compatibile OpenAI · documentazione: opencode.ai/docs/zen</p>
-        </div>
+        <Field label="Indirizzo" hint="Compatibile OpenAI · documentazione: opencode.ai/docs/zen">
+          <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://opencode.ai/zen/v1" />
+        </Field>
       }
       onSave={async (apiKey, model) => {
         await onSave({ opencode_api_key: apiKey || undefined, opencode_model: model, opencode_base_url: baseUrl })
@@ -419,23 +298,16 @@ function OpenCodeSection({ config, onSave }: { config: SetupConfig; onSave: (u: 
   )
 }
 
-function CerebrasSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function CerebrasSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   return (
     <ApiKeySection
-      icon={<Zap size={18} />}
       title="Cerebras"
       subtitle="Gratuito e molto veloce. La chiave si crea su cloud.cerebras.ai"
-      apiKeyLabel="API Key"
       apiKeyPlaceholder="csk-..."
       apiKeyValue={config.cerebras_api_key}
-      modelLabel="Modello"
       modelValue={config.cerebras_model || 'llama-3.3-70b'}
       modelPlaceholder="llama-3.3-70b"
-      modelSuggestions={[
-        'llama-3.3-70b',
-        'llama3.1-8b',
-        'llama-4-scout-17b-16e-instruct',
-      ]}
+      modelSuggestions={['llama-3.3-70b', 'llama3.1-8b', 'llama-4-scout-17b-16e-instruct']}
       onSave={async (apiKey, model) => {
         await onSave({ cerebras_api_key: apiKey || undefined, cerebras_model: model, cerebras_base_url: config.cerebras_base_url })
       }}
@@ -443,16 +315,13 @@ function CerebrasSection({ config, onSave }: { config: SetupConfig; onSave: (u: 
   )
 }
 
-function UnslothSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function UnslothSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   return (
     <ApiKeySection
-      icon={<Zap size={18} />}
       title="Unsloth Studio"
       subtitle="Server locale. Si avvia con unsloth-studio serve, porta 2242"
-      apiKeyLabel="API Key"
-      apiKeyPlaceholder="unsloth (local server ignores key)"
+      apiKeyPlaceholder="Facoltativa: il server locale la ignora"
       apiKeyValue={config.unsloth_api_key}
-      modelLabel="Modello"
       modelValue={config.unsloth_model || 'unsloth/Llama-3.2-3B-Instruct'}
       modelPlaceholder="unsloth/Llama-3.2-3B-Instruct"
       modelSuggestions={[
@@ -470,16 +339,13 @@ function UnslothSection({ config, onSave }: { config: SetupConfig; onSave: (u: P
   )
 }
 
-function OpenRouterSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function OpenRouterSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   return (
     <ApiKeySection
-      icon={<Zap size={18} />}
       title="OpenRouter"
       subtitle="Oltre 300 modelli con una chiave sola, da creare su openrouter.ai/keys"
-      apiKeyLabel="API Key"
       apiKeyPlaceholder="sk-or-..."
       apiKeyValue={config.openrouter_api_key}
-      modelLabel="Modello"
       modelValue={config.openrouter_model || 'openai/gpt-4o-mini'}
       modelPlaceholder="openai/gpt-4o-mini"
       modelSuggestions={[
@@ -497,31 +363,21 @@ function OpenRouterSection({ config, onSave }: { config: SetupConfig; onSave: (u
   )
 }
 
-function OpenAISection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function OpenAISection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [baseUrl, setBaseUrl] = useState(config.openai_base_url)
   return (
     <ApiKeySection
-      icon={<Zap size={18} />}
       title="OpenAI"
       subtitle="OpenAI o qualsiasi servizio compatibile"
-      apiKeyLabel="API Key"
       apiKeyPlaceholder="sk-..."
       apiKeyValue={config.openai_api_key}
-      modelLabel="Modello"
       modelValue={config.openai_model}
       modelPlaceholder="gpt-4o-mini"
       modelSuggestions={['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o3', 'o3-mini', 'o4-mini']}
       extraFields={
-        <div className="setup-field-group">
-          <label className="setup-label">Indirizzo</label>
-          <input
-            className="setup-input"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://api.openai.com/v1"
-          />
-          <p className="setup-mcp-hint">Cambialo per usare un altro servizio compatibile</p>
-        </div>
+        <Field label="Indirizzo" hint="Cambialo per usare un altro servizio compatibile">
+          <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
+        </Field>
       }
       onSave={async (apiKey, model) => {
         await onSave({ openai_api_key: apiKey || undefined, openai_model: model, openai_base_url: baseUrl })
@@ -530,16 +386,13 @@ function OpenAISection({ config, onSave }: { config: SetupConfig; onSave: (u: Pa
   )
 }
 
-function GroqSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function GroqSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   return (
     <ApiKeySection
-      icon={<Zap size={18} />}
       title="Groq"
       subtitle="Molto veloce, con piano gratuito su console.groq.com"
-      apiKeyLabel="API Key"
       apiKeyPlaceholder="gsk_..."
       apiKeyValue={config.groq_api_key}
-      modelLabel="Modello"
       modelValue={config.groq_model}
       modelPlaceholder="llama-3.3-70b-versatile"
       modelSuggestions={['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'llama-3.2-90b-vision-preview', 'mixtral-8x7b-32768', 'gemma2-9b-it']}
@@ -550,16 +403,13 @@ function GroqSection({ config, onSave }: { config: SetupConfig; onSave: (u: Part
   )
 }
 
-function AnthropicSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function AnthropicSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   return (
     <ApiKeySection
-      icon={<Shield size={18} />}
       title="Anthropic"
       subtitle="Modelli Claude. La chiave si crea su console.anthropic.com"
-      apiKeyLabel="API Key"
       apiKeyPlaceholder="sk-ant-..."
       apiKeyValue={config.anthropic_api_key}
-      modelLabel="Modello"
       modelValue={config.anthropic_model}
       modelPlaceholder="claude-haiku-5-5"
       modelSuggestions={['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']}
@@ -570,134 +420,108 @@ function AnthropicSection({ config, onSave }: { config: SetupConfig; onSave: (u:
   )
 }
 
-function OllamaSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+function OllamaSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [baseUrl, setBaseUrl] = useState(config.ollama_base_url)
   const [model, setModel] = useState(config.ollama_chat_model)
   const [saving, setSaving] = useState(false)
   const dirty = baseUrl !== config.ollama_base_url || model !== config.ollama_chat_model
 
+  const handleSave = async () => {
+    setSaving(true)
+    try { await onSave({ ollama_base_url: baseUrl, ollama_chat_model: model }) } finally { setSaving(false) }
+  }
+
   return (
-    <SectionCard icon={<Power size={18} />} title="Ollama" subtitle="Modelli locali con Ollama, da ollama.ai">
-      <div className="setup-field-group">
-        <label className="setup-label">Indirizzo di Ollama</label>
-        <input
-          className="setup-input"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder="http://localhost:11434"
-        />
-      </div>
-      <div className="setup-field-group">
-        <label className="setup-label">Modello per la chat</label>
-        <input
-          className="setup-input"
-          list="ollama-models-list"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          placeholder="llama3.2"
-        />
+    <Card title="Ollama" sub="Modelli locali con Ollama, da ollama.ai">
+      <div className="form">
+        <Field label="Indirizzo di Ollama">
+          <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://localhost:11434" />
+        </Field>
+        <Field label="Modello per la chat" hint={<>Prima scarica il modello con <code>ollama pull &lt;modello&gt;</code></>}>
+          <input className="input" list="ollama-models-list" value={model} onChange={(e) => setModel(e.target.value)} placeholder="llama3.2" />
+        </Field>
         <datalist id="ollama-models-list">
-          {['llama3.2', 'llama3.1', 'mistral', 'gemma3', 'qwen2.5', 'phi4', 'deepseek-r1'].map((m) => (
-            <option key={m} value={m} />
-          ))}
+          {['llama3.2', 'llama3.1', 'mistral', 'gemma3', 'qwen2.5', 'phi4', 'deepseek-r1'].map((m) => <option key={m} value={m} />)}
         </datalist>
-        <p className="setup-mcp-hint">Prima scarica il modello con <code>ollama pull &lt;model&gt;</code></p>
       </div>
-      <div className="setup-actions">
-        <button
-          className="setup-btn setup-btn--primary"
-          onClick={async () => {
-            setSaving(true)
-            try { await onSave({ ollama_base_url: baseUrl, ollama_chat_model: model }) }
-            finally { setSaving(false) }
-          }}
-          disabled={!dirty || saving}
-        >
-          {saving ? <Loader size={14} className="spin" /> : <Settings size={14} />}
-          Salva
-        </button>
-        {!dirty && <span className="setup-saved-label"><CheckCircle size={12} /> Salvato</span>}
-      </div>
-    </SectionCard>
+      <SaveFoot dirty={dirty} saving={saving} onSave={handleSave} />
+    </Card>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GitHub device flow section
+// GitHub device flow
 // ─────────────────────────────────────────────────────────────────────────────
 
-type DeviceFlowStage =
-  | 'idle'
-  | 'start-loading'
-  | 'awaiting-user'
-  | 'polling'
-  | 'success'
-  | 'error'
+type DeviceFlowStage = 'idle' | 'start-loading' | 'awaiting-user' | 'polling' | 'success' | 'error'
 
-function GitHubSection({
-  config,
-  onSave,
-}: {
-  config: SetupConfig
-  onSave: (updates: Partial<SetupConfig>) => Promise<void>
-}) {
-  const COPILOT_MODELS = ['gpt-4o', 'gpt-4.1', 'claude-3.5-sonnet', 'o1', 'o3-mini']
+const COPILOT_MODELS = ['gpt-4o', 'gpt-4.1', 'claude-3.5-sonnet', 'o1', 'o3-mini']
+
+function GitHubSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [copilotModel, setCopilotModel] = useState(config.copilot_model)
   const [savingModel, setSavingModel] = useState(false)
   const [stage, setStage] = useState<DeviceFlowStage>('idle')
   const [deviceCode, setDeviceCode] = useState<DeviceCodeResponse | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [copilotToken, setCopilotToken] = useState<CopilotTokenResponse | null>(null)
+  const [copilotError, setCopilotError] = useState('')
   const [fetchingCopilot, setFetchingCopilot] = useState(false)
   const [hasToken, setHasToken] = useState(config.has_github_token)
   const [testingCopilot, setTestingCopilot] = useState(false)
   const [copilotTestResult, setCopilotTestResult] = useState<CopilotTestResponse | null>(null)
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  // One request at a time, the next one scheduled after the previous answer, so that
+  // GitHub's `slow_down` can actually lengthen the wait.
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pollingRef = useRef(false)
   const pollIntervalSec = useRef(5)
 
   const stopPolling = useCallback(() => {
+    pollingRef.current = false
     if (pollRef.current) {
-      clearInterval(pollRef.current)
+      clearTimeout(pollRef.current)
       pollRef.current = null
     }
   }, [])
 
-  // cleanup on unmount
   useEffect(() => () => stopPolling(), [stopPolling])
 
   const startPoll = useCallback(
     (dc: DeviceCodeResponse) => {
       pollIntervalSec.current = dc.interval ?? 5
+      pollingRef.current = true
       setStage('polling')
 
-      pollRef.current = setInterval(async () => {
+      const tick = async () => {
         try {
           const res = await pollGitHubDeviceFlow(dc.device_code)
-
+          if (!pollingRef.current) return
           if (res.access_token) {
             stopPolling()
             await saveSetupConfig({ github_token: res.access_token })
             await onSave({}) // refresh parent config
             setHasToken(true)
             setStage('success')
-          } else if (res.error === 'slow_down') {
+            return
+          }
+          if (res.error === 'slow_down') {
             pollIntervalSec.current += 5
-          } else if (
-            res.error === 'expired_token' ||
-            res.error === 'access_denied'
-          ) {
+          } else if (res.error === 'expired_token' || res.error === 'access_denied') {
             stopPolling()
             setErrorMsg(res.error_description ?? res.error ?? 'Richiesta scaduta')
             setStage('error')
+            return
           }
           // 'authorization_pending' → keep polling
+          pollRef.current = setTimeout(tick, pollIntervalSec.current * 1000)
         } catch (err) {
+          if (!pollingRef.current) return
           stopPolling()
           setErrorMsg(String(err))
           setStage('error')
         }
-      }, pollIntervalSec.current * 1000)
+      }
+      pollRef.current = setTimeout(tick, pollIntervalSec.current * 1000)
     },
     [stopPolling, onSave],
   )
@@ -715,11 +539,6 @@ function GitHubSection({
     }
   }
 
-  const handleAuthorized = () => {
-    if (!deviceCode) return
-    startPoll(deviceCode)
-  }
-
   const handleReset = () => {
     stopPolling()
     setStage('idle')
@@ -730,11 +549,11 @@ function GitHubSection({
   const handleGetCopilotToken = async () => {
     setFetchingCopilot(true)
     setCopilotToken(null)
+    setCopilotError('')
     try {
-      const t = await fetchCopilotToken()
-      setCopilotToken(t)
+      setCopilotToken(await fetchCopilotToken())
     } catch (err) {
-      setErrorMsg(String(err))
+      setCopilotError(String(err))
     } finally {
       setFetchingCopilot(false)
     }
@@ -744,8 +563,7 @@ function GitHubSection({
     setTestingCopilot(true)
     setCopilotTestResult(null)
     try {
-      const result = await testCopilot()
-      setCopilotTestResult(result)
+      setCopilotTestResult(await testCopilot())
     } catch (err) {
       setCopilotTestResult({ ok: false, error: String(err) })
     } finally {
@@ -753,218 +571,142 @@ function GitHubSection({
     }
   }
 
+  const saveModel = async () => {
+    setSavingModel(true)
+    try { await onSave({ copilot_model: copilotModel }) } finally { setSavingModel(false) }
+  }
+
   return (
-    <SectionCard
-      icon={<GitBranch size={18} />}
-      title="GitHub"
-      subtitle="Accesso come in VS Code, senza configurare un’app"
-    >
-      {/* Copilot model selector */}
-      <div className="setup-field-group">
-        <label className="setup-label">Modello Copilot</label>
-        <div className="setup-input-row">
-          <input
-            className="setup-input"
-            list="copilot-models-list"
-            value={copilotModel}
-            onChange={(e) => setCopilotModel(e.target.value)}
-            placeholder="gpt-4o"
-          />
-          <datalist id="copilot-models-list">
-            {COPILOT_MODELS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-          <button
-            className="setup-btn setup-btn--secondary"
-            onClick={async () => {
-              setSavingModel(true)
-              try { await onSave({ copilot_model: copilotModel }) }
-              finally { setSavingModel(false) }
-            }}
-            disabled={savingModel || copilotModel === config.copilot_model}
+    <Card title="GitHub" sub="Accesso come in VS Code, senza configurare un’app">
+      <div className="form">
+        <Field label="Modello Copilot">
+          <div className="input-row">
+            <input className="input" list="copilot-models-list" value={copilotModel} onChange={(e) => setCopilotModel(e.target.value)} placeholder="gpt-4o" />
+            <button className="btn" onClick={saveModel} disabled={savingModel || copilotModel === config.copilot_model}>
+              {savingModel && <Spinner />}
+              Salva
+            </button>
+          </div>
+        </Field>
+        <datalist id="copilot-models-list">
+          {COPILOT_MODELS.map((m) => <option key={m} value={m} />)}
+        </datalist>
+
+        {hasToken && stage === 'idle' && <Notice tone="good">Il token GitHub è salvato nel file .env</Notice>}
+
+        {stage === 'idle' && (
+          <div>
+            <button className="btn btn--primary" onClick={handleStart}>
+              <GitBranch size={14} aria-hidden />
+              {hasToken ? 'Accedi di nuovo con GitHub' : 'Accedi con GitHub'}
+            </button>
+          </div>
+        )}
+
+        {stage === 'start-loading' && (
+          <span className="status"><Spinner />Richiesta del codice a GitHub…</span>
+        )}
+
+        {stage === 'awaiting-user' && deviceCode && (
+          <div className="setup-device">
+            <p>Apri questo indirizzo e scrivi il codice per autorizzare ECHO:</p>
+            <a href={deviceCode.verification_uri} target="_blank" rel="noreferrer">
+              {deviceCode.verification_uri}
+              <ExternalLink size={12} aria-hidden />
+            </a>
+            <div className="setup-device-code">
+              <code>{deviceCode.user_code}</code>
+              <CopyButton text={deviceCode.user_code} />
+            </div>
+            <div className="card-foot">
+              <button className="btn btn--primary" onClick={() => startPoll(deviceCode)}>
+                <Check size={14} aria-hidden />
+                Ho autorizzato, continua
+              </button>
+              <button className="btn btn--quiet" onClick={handleReset}>Annulla</button>
+            </div>
+          </div>
+        )}
+
+        {stage === 'polling' && (
+          <div className="setup-inline">
+            <span className="status"><Spinner />In attesa dell’autorizzazione…</span>
+            <button className="btn btn--quiet btn--sm" onClick={handleReset}>Annulla</button>
+          </div>
+        )}
+
+        {stage === 'success' && (
+          <Notice
+            tone="good"
+            action={<button className="btn btn--sm" onClick={handleReset}><RefreshCw size={13} aria-hidden />Accedi di nuovo</button>}
           >
-            {savingModel ? <Loader size={14} className="spin" /> : <Settings size={14} />}
-            Salva
-          </button>
-        </div>
+            <strong>GitHub collegato.</strong> Token salvato nel file .env
+          </Notice>
+        )}
+
+        {stage === 'error' && (
+          <Notice tone="critical" action={<button className="btn btn--sm" onClick={handleReset}>Riprova</button>}>
+            {errorMsg}
+          </Notice>
+        )}
       </div>
 
-      {/* Status + action area */}
-      {stage === 'idle' && (
-        <button
-          className="setup-btn setup-btn--primary setup-btn--github"
-          onClick={handleStart}
-        >
-          <GitBranch size={15} />
-          Accedi con GitHub
-        </button>
-      )}
-
-      {stage === 'start-loading' && (
-        <div className="setup-loading-row">
-          <Loader size={16} className="spin" />
-          Richiesta del codice a GitHub…
-        </div>
-      )}
-
-      {stage === 'awaiting-user' && deviceCode && (
-        <div className="setup-device-flow-box">
-          <p className="setup-device-instructions">
-            Apri questo indirizzo e scrivi il codice per autorizzare ECHO:
-          </p>
-
-          <div className="setup-device-row">
-            <a
-              href={deviceCode.verification_uri}
-              target="_blank"
-              rel="noreferrer"
-              className="setup-verification-url"
-            >
-              {deviceCode.verification_uri}
-              <ExternalLink size={12} />
-            </a>
-          </div>
-
-          <div className="setup-user-code-box">
-            <span className="setup-user-code">{deviceCode.user_code}</span>
-            <CopyButton text={deviceCode.user_code} />
-          </div>
-
-          <div className="setup-device-actions">
-            <button className="setup-btn setup-btn--primary" onClick={handleAuthorized}>
-              <CheckCircle size={14} />
-              Ho autorizzato, continua
-            </button>
-            <button className="setup-btn setup-btn--ghost" onClick={handleReset}>
-              Annulla
-            </button>
-          </div>
-        </div>
-      )}
-
-      {stage === 'polling' && (
-        <div className="setup-polling-row">
-          <Loader size={16} className="spin" />
-          <span>In attesa dell’autorizzazione…</span>
-          <button className="setup-btn setup-btn--ghost setup-btn--sm" onClick={handleReset}>
-            Annulla
-          </button>
-        </div>
-      )}
-
-      {stage === 'success' && (
-        <div className="setup-success-box">
-          <CheckCircle size={18} />
-          <div>
-            <strong>GitHub collegato</strong>
-            <p>Token salvato nel file .env</p>
-          </div>
-          <button className="setup-btn setup-btn--ghost setup-btn--sm" onClick={handleReset}>
-            <RefreshCw size={13} /> Accedi di nuovo
-          </button>
-        </div>
-      )}
-
-      {stage === 'error' && (
-        <div className="setup-error-box">
-          <XCircle size={16} />
-          <span>{errorMsg}</span>
-          <button className="setup-btn setup-btn--ghost setup-btn--sm" onClick={handleReset}>
-            Riprova
-          </button>
-        </div>
-      )}
-
-      {/* Already authenticated banner */}
-      {hasToken && stage === 'idle' && (
-        <div className="setup-already-authed">
-          <CheckCircle size={14} />
-          <span>Il token GitHub è salvato nel file .env</span>
-        </div>
-      )}
-
-      {/* Copilot token sub-section */}
       {(hasToken || stage === 'success') && (
-        <div className="setup-copilot-section">
-          <div className="setup-copilot-header">
-            <Zap size={14} />
-            <span>Token di GitHub Copilot</span>
-          </div>
-          <p className="setup-copilot-desc">
+        <>
+          <h4 className="card-sub setup-sub">Token di GitHub Copilot</h4>
+          <p className="card-body">
             Con l’accesso GitHub puoi ottenere un token temporaneo, valido circa 30 minuti, per usare Copilot come modello di ECHO.
           </p>
-          <button
-            className="setup-btn setup-btn--accent"
-            onClick={handleGetCopilotToken}
-            disabled={fetchingCopilot}
-          >
-            {fetchingCopilot ? (
-              <Loader size={14} className="spin" />
-            ) : (
-              <Shield size={14} />
+          <div className="card-foot">
+            <button className="btn" onClick={handleGetCopilotToken} disabled={fetchingCopilot}>
+              {fetchingCopilot ? <Spinner /> : <KeyRound size={14} aria-hidden />}
+              Ottieni il token
+            </button>
+            <button className="btn" onClick={handleTestCopilot} disabled={testingCopilot}>
+              {testingCopilot ? <Spinner /> : <Zap size={14} aria-hidden />}
+              Prova la connessione
+            </button>
+          </div>
+
+          <div className="form setup-after">
+            {copilotTestResult && (copilotTestResult.ok
+              ? <Notice tone="good">Collegato, modello: {copilotTestResult.model}</Notice>
+              : <Notice tone="critical">{copilotTestResult.error}</Notice>)}
+            {copilotError && <Notice tone="critical">{copilotError}</Notice>}
+
+            {copilotToken && (
+              <>
+                <Field label="Indirizzo dell’API">
+                  <div className="input-row">
+                    <input className="input input--code" readOnly value={copilotToken.endpoint} />
+                    <CopyButton text={copilotToken.endpoint} />
+                  </div>
+                </Field>
+                <Field
+                  label="Token"
+                  hint={<>Scade alle {new Date(copilotToken.expires_at).toLocaleTimeString('it-IT')}. Per usarlo a mano, metti l’indirizzo in <code>LM_STUDIO_BASE_URL</code> e il token in <code>LM_STUDIO_API_KEY</code>.</>}
+                >
+                  <div className="input-row">
+                    <input className="input input--code" readOnly value={`${copilotToken.token.slice(0, 24)}…`} />
+                    <CopyButton text={copilotToken.token} />
+                  </div>
+                </Field>
+              </>
             )}
-            Ottieni il token
-          </button>
-
-          <button
-            className="setup-btn setup-btn--secondary"
-            onClick={handleTestCopilot}
-            disabled={testingCopilot}
-          >
-            {testingCopilot ? <Loader size={14} className="spin" /> : <Zap size={14} />}
-            Prova la connessione
-          </button>
-
-          {copilotTestResult && (
-            <div className={`setup-test-result ${copilotTestResult.ok ? 'ok' : 'err'}`}>
-              {copilotTestResult.ok ? (
-                <>
-                  <CheckCircle size={14} />
-                  <span>Collegato, modello: {copilotTestResult.model}</span>
-                </>
-              ) : (
-                <>
-                  <XCircle size={14} />
-                  <span>{copilotTestResult.error}</span>
-                </>
-              )}
-            </div>
-          )}
-
-          {copilotToken && (
-            <div className="setup-copilot-result">
-              <div className="setup-field-group">
-                <label className="setup-label">Indirizzo dell’API</label>
-                <div className="setup-code-row">
-                  <code className="setup-code">{copilotToken.endpoint}</code>
-                  <CopyButton text={copilotToken.endpoint} />
-                </div>
-              </div>
-              <div className="setup-field-group">
-                <label className="setup-label">Token</label>
-                <div className="setup-code-row">
-                  <code className="setup-code setup-code--token">
-                    {copilotToken.token.slice(0, 24)}…
-                  </code>
-                  <CopyButton text={copilotToken.token} />
-                </div>
-              </div>
-              <p className="setup-copilot-expires">
-                Scade: {new Date(copilotToken.expires_at).toLocaleTimeString('it-IT')}
-              </p>
-              <p className="setup-copilot-hint">
-                Per usarlo a mano, metti l’indirizzo in <strong>LM_STUDIO_BASE_URL</strong> e il token in <strong>LM_STUDIO_API_KEY</strong>.
-              </p>
-            </div>
-          )}
-        </div>
+          </div>
+        </>
       )}
-    </SectionCard>
+    </Card>
   )
 }
 
-function EmbeddingSection({ config, onSave }: { config: SetupConfig; onSave: (u: Partial<SetupConfig>) => Promise<void> }) {
+// ─────────────────────────────────────────────────────────────────────────────
+// Memory index (embeddings)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const OLLAMA_EMBED_DEFAULT = 'paraphrase-multilingual:278m-mpnet-base-v2-fp16'
+
+function EmbeddingSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [ollamaModel, setOllamaModel] = useState(config.ollama_embedding_model || '')
   const [ollamaUrl, setOllamaUrl] = useState(config.ollama_base_url || '')
   const [hfModel, setHfModel] = useState(config.hf_embedding_model || '')
@@ -992,61 +734,52 @@ function EmbeddingSection({ config, onSave }: { config: SetupConfig; onSave: (u:
   }
 
   return (
-    <SectionCard icon={null} title="Indice dei ricordi" subtitle="Servizi che rendono i ricordi ricercabili. ECHO usa il primo che risponde">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* Ollama */}
-        <div>
-          <div style={{ color: '#338ced', fontWeight: 600, fontSize: 12, marginBottom: 6 }}>1. Ollama (locale)</div>
-          <div className="setup-field-group" style={{ display: 'flex', gap: 8 }}>
-            <div style={{ flex: 1 }}>
-              <label className="setup-label">Indirizzo</label>
-              <input className="setup-input" value={ollamaUrl} onChange={e => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" />
-            </div>
-            <div style={{ flex: 2 }}>
-              <label className="setup-label">Modello per l’indice dei ricordi</label>
-              <input className="setup-input" value={ollamaModel} onChange={e => setOllamaModel(e.target.value)} placeholder="paraphrase-multilingual:278m-mpnet-base-v2-fp16" />
-            </div>
-          </div>
-          <p className="setup-mcp-hint">Must produce 768-dim vectors. Pull: <code>ollama pull {ollamaModel || 'paraphrase-multilingual:278m-mpnet-base-v2-fp16'}</code></p>
-        </div>
-        {/* LM Studio */}
-        <div>
-          <div style={{ color: '#a9a9b4', fontWeight: 600, fontSize: 12, marginBottom: 6 }}>2. LM Studio (locale)</div>
-          <div className="setup-field-group">
-            <label className="setup-label">Modello per l’indice dei ricordi</label>
-            <input className="setup-input" value={lmModel} onChange={e => setLmModel(e.target.value)} placeholder="text-embedding-nomic-embed-text-v1.5" />
-          </div>
-        </div>
-        {/* HuggingFace */}
-        <div>
-          <div style={{ color: '#a9a9b4', fontWeight: 600, fontSize: 12, marginBottom: 6 }}>3. HuggingFace (cloud)</div>
-          <div className="setup-field-group" style={{ display: 'flex', gap: 8 }}>
-            <div style={{ flex: 2 }}>
-              <label className="setup-label">Modello</label>
-              <input className="setup-input" value={hfModel} onChange={e => setHfModel(e.target.value)} placeholder="sentence-transformers/paraphrase-multilingual-mpnet-base-v2" />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label className="setup-label">Token HuggingFace (facoltativo)</label>
-              <input className="setup-input" type="password" value={hfToken} onChange={e => setHfToken(e.target.value)} placeholder="hf_..." />
-            </div>
-          </div>
-          <p className="setup-mcp-hint">⚠️ Model must produce 768-dim vectors to match ChromaDB collections.</p>
-        </div>
-        <button className="setup-save-btn" onClick={handleSave} disabled={saving}>
-          {saving ? 'Salvataggio…' : saved ? 'Salvato' : 'Salva'}
-        </button>
+    <Card title="Indice dei ricordi" sub="Servizi che rendono i ricordi ricercabili. ECHO usa il primo che risponde">
+      <h4 className="card-sub">1 · Ollama, locale</h4>
+      <div className="form-row">
+        <Field label="Indirizzo">
+          <input className="input" value={ollamaUrl} onChange={(e) => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" />
+        </Field>
+        <Field label="Modello">
+          <input className="input" value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} placeholder={OLLAMA_EMBED_DEFAULT} />
+        </Field>
       </div>
-    </SectionCard>
+      <p className="setup-hint">
+        Deve produrre vettori a 768 dimensioni. Per scaricarlo: <code>ollama pull {ollamaModel || OLLAMA_EMBED_DEFAULT}</code>
+      </p>
+
+      <h4 className="card-sub">2 · LM Studio, locale</h4>
+      <Field label="Modello">
+        <input className="input" value={lmModel} onChange={(e) => setLmModel(e.target.value)} placeholder="text-embedding-nomic-embed-text-v1.5" />
+      </Field>
+
+      <h4 className="card-sub">3 · Hugging Face, cloud</h4>
+      <div className="form-row">
+        <Field label="Modello">
+          <input className="input" value={hfModel} onChange={(e) => setHfModel(e.target.value)} placeholder="sentence-transformers/paraphrase-multilingual-mpnet-base-v2" />
+        </Field>
+        <Field label="Token (facoltativo)">
+          <input className="input" type="password" value={hfToken} onChange={(e) => setHfToken(e.target.value)} placeholder="hf_..." autoComplete="off" />
+        </Field>
+      </div>
+      <p className="setup-hint">Anche qui servono vettori a 768 dimensioni, come quelli già salvati in ChromaDB.</p>
+
+      <div className="card-foot">
+        <button className="btn btn--primary" onClick={handleSave} disabled={saving}>
+          {saving && <Spinner />}
+          Salva
+        </button>
+        {saved && <span className="status"><span className="dot dot--good" />Salvato</span>}
+      </div>
+    </Card>
   )
 }
 
-function TelegramSection({
-  config,
-  onSave,
-}: {
-  config: SetupConfig
-  onSave: (updates: Partial<SetupConfig>) => Promise<void>
-}) {
+// ─────────────────────────────────────────────────────────────────────────────
+// Telegram
+// ─────────────────────────────────────────────────────────────────────────────
+
+function TelegramSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [enabled, setEnabled] = useState(config.telegram_enabled)
   const [botToken, setBotToken] = useState('')
   const [apiBaseUrl, setApiBaseUrl] = useState(config.telegram_api_base_url)
@@ -1081,14 +814,13 @@ function TelegramSection({
     config.telegram_max_reply_chars,
   ])
 
-  const parseChatIds = (raw: string): number[] => {
-    return raw
+  const parseChatIds = (raw: string): number[] =>
+    raw
       .split(/[\s,]+/)
       .map((x) => x.trim())
       .filter(Boolean)
       .map((x) => Number.parseInt(x, 10))
       .filter((n) => Number.isFinite(n))
-  }
 
   const normalizedCurrentChats = (config.telegram_allowed_chat_ids || []).join(',')
   const normalizedInputChats = parseChatIds(allowedChatIds).join(',')
@@ -1117,28 +849,14 @@ function TelegramSection({
       const updates: Partial<SetupConfig> = {
         telegram_enabled: enabled,
         telegram_api_base_url: apiBaseUrl.trim() || 'https://api.telegram.org',
-        telegram_poll_interval_seconds: Number.isFinite(numericPoll)
-          ? numericPoll
-          : config.telegram_poll_interval_seconds,
-        telegram_update_timeout_seconds: Number.isFinite(numericUpdate)
-          ? numericUpdate
-          : config.telegram_update_timeout_seconds,
-        telegram_request_timeout_seconds: Number.isFinite(numericRequest)
-          ? numericRequest
-          : config.telegram_request_timeout_seconds,
+        telegram_poll_interval_seconds: Number.isFinite(numericPoll) ? numericPoll : config.telegram_poll_interval_seconds,
+        telegram_update_timeout_seconds: Number.isFinite(numericUpdate) ? numericUpdate : config.telegram_update_timeout_seconds,
+        telegram_request_timeout_seconds: Number.isFinite(numericRequest) ? numericRequest : config.telegram_request_timeout_seconds,
         telegram_allowed_chat_ids: parseChatIds(allowedChatIds),
-        telegram_history_turns: Number.isFinite(numericHistory)
-          ? numericHistory
-          : config.telegram_history_turns,
-        telegram_max_reply_chars: Number.isFinite(numericMaxReply)
-          ? numericMaxReply
-          : config.telegram_max_reply_chars,
+        telegram_history_turns: Number.isFinite(numericHistory) ? numericHistory : config.telegram_history_turns,
+        telegram_max_reply_chars: Number.isFinite(numericMaxReply) ? numericMaxReply : config.telegram_max_reply_chars,
       }
-
-      if (botToken.trim()) {
-        updates.telegram_bot_token = botToken.trim()
-      }
-
+      if (botToken.trim()) updates.telegram_bot_token = botToken.trim()
       await onSave(updates)
       setTestResult(null)
     } finally {
@@ -1150,11 +868,10 @@ function TelegramSection({
     setTesting(true)
     setTestResult(null)
     try {
-      const res = await testTelegram({
+      setTestResult(await testTelegram({
         bot_token: botToken.trim() || undefined,
         api_base_url: apiBaseUrl.trim() || undefined,
-      })
-      setTestResult(res)
+      }))
     } catch (e) {
       setTestResult({ ok: false, error: String(e) })
     } finally {
@@ -1162,159 +879,88 @@ function TelegramSection({
     }
   }
 
+  const num = (value: string, set: (v: string) => void) => ({
+    className: 'input',
+    type: 'number',
+    min: 0,
+    step: 'any',
+    value,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value),
+  })
+
   return (
-    <SectionCard
-      icon={<Zap size={18} />}
+    <Card
       title="Telegram"
-      subtitle="Parla con ECHO da Telegram"
+      sub="Parla con ECHO da Telegram"
+      action={<Chip color={config.telegram_enabled ? 'var(--good)' : undefined}>{config.telegram_enabled ? 'Attivo' : 'Spento'}</Chip>}
     >
-      <div className="setup-field-group">
-        <label className="setup-label">Stato</label>
-        <div className="setup-input-row">
-          <label className="setup-mcp-hint" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />
-            Attiva Telegram
-          </label>
-        </div>
-      </div>
+      <div className="form">
+        <label className="setup-check">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          Attiva Telegram
+        </label>
 
-      <div className="setup-field-group">
-        <label className="setup-label">Token del bot</label>
-        <input
-          className="setup-input"
-          type="password"
-          value={botToken}
-          onChange={(e) => setBotToken(e.target.value)}
-          placeholder="123456789:AA..."
-          autoComplete="off"
-        />
-        {config.has_telegram_token && (
-          <p className="setup-mcp-hint" style={{ color: '#00a888' }}>
-            <CheckCircle size={11} style={{ display: 'inline', marginRight: 4 }} />
-            Token salvato. Scrivine uno nuovo per cambiarlo
-          </p>
-        )}
-      </div>
-
-      <div className="setup-field-group">
-        <label className="setup-label">Indirizzo dell’API Telegram</label>
-        <div className="setup-input-row">
+        <Field label="Token del bot" hint={config.has_telegram_token ? 'Token salvato. Scrivine uno nuovo per cambiarlo' : undefined}>
           <input
-            className="setup-input"
-            value={apiBaseUrl}
-            onChange={(e) => setApiBaseUrl(e.target.value)}
-            placeholder="https://api.telegram.org"
+            className="input"
+            type="password"
+            value={botToken}
+            onChange={(e) => setBotToken(e.target.value)}
+            placeholder="123456789:AA..."
+            autoComplete="off"
           />
-          <button className="setup-btn setup-btn--secondary" onClick={handleTest} disabled={testing}>
-            {testing ? <Loader size={14} className="spin" /> : <RefreshCw size={14} />}
-            Prova
-          </button>
-        </div>
-        {testResult && (
-          <div className={`setup-test-result ${testResult.ok ? 'ok' : 'err'}`}>
-            {testResult.ok ? (
-              <>
-                <CheckCircle size={14} />
-                <span>
-                  Collegato: @{testResult.bot_username || 'bot'}
-                  {testResult.bot_name ? ` (${testResult.bot_name})` : ''}
-                </span>
-              </>
-            ) : (
-              <>
-                <XCircle size={14} />
-                <span>{testResult.error}</span>
-              </>
-            )}
+        </Field>
+
+        <Field label="Indirizzo dell’API Telegram">
+          <div className="input-row">
+            <input className="input" value={apiBaseUrl} onChange={(e) => setApiBaseUrl(e.target.value)} placeholder="https://api.telegram.org" />
+            <button className="btn" onClick={handleTest} disabled={testing}>
+              {testing ? <Spinner /> : <RefreshCw size={14} aria-hidden />}
+              Prova
+            </button>
           </div>
-        )}
-      </div>
+        </Field>
+        {testResult && (testResult.ok ? (
+          <Notice tone="good">
+            Collegato: @{testResult.bot_username || 'bot'}{testResult.bot_name ? ` (${testResult.bot_name})` : ''}
+          </Notice>
+        ) : (
+          <Notice tone="critical">{testResult.error}</Notice>
+        ))}
 
-      <div className="setup-field-group">
-        <label className="setup-label">Intervalli e attese</label>
-        <div className="setup-input-row">
-          <input
-            className="setup-input"
-            value={pollInterval}
-            onChange={(e) => setPollInterval(e.target.value)}
-            placeholder="Intervallo (secondi)"
-          />
-          <input
-            className="setup-input"
-            value={updateTimeout}
-            onChange={(e) => setUpdateTimeout(e.target.value)}
-            placeholder="Attesa aggiornamenti (s)"
-          />
-          <input
-            className="setup-input"
-            value={requestTimeout}
-            onChange={(e) => setRequestTimeout(e.target.value)}
-            placeholder="Attesa richiesta (s)"
-          />
+        <div className="form-row setup-row-3">
+          <Field label="Ogni quanto legge (s)"><input {...num(pollInterval, setPollInterval)} /></Field>
+          <Field label="Attesa aggiornamenti (s)"><input {...num(updateTimeout, setUpdateTimeout)} step={1} /></Field>
+          <Field label="Attesa richiesta (s)"><input {...num(requestTimeout, setRequestTimeout)} /></Field>
+        </div>
+
+        <Field label="Chat autorizzate" hint="ID separati da virgola. Se è vuoto, chiunque trovi il bot può usarlo.">
+          <input className="input" value={allowedChatIds} onChange={(e) => setAllowedChatIds(e.target.value)} placeholder="es. 123456789, -1001234567890" />
+        </Field>
+
+        <div className="form-row">
+          <Field label="Messaggi ricordati"><input {...num(historyTurns, setHistoryTurns)} step={1} /></Field>
+          <Field label="Caratteri per risposta"><input {...num(maxReplyChars, setMaxReplyChars)} step={1} /></Field>
         </div>
       </div>
 
-      <div className="setup-field-group">
-        <label className="setup-label">Chat autorizzate</label>
-        <input
-          className="setup-input"
-          value={allowedChatIds}
-          onChange={(e) => setAllowedChatIds(e.target.value)}
-          placeholder="e.g. 123456789, -1001234567890"
-        />
-        <p className="setup-mcp-hint">
-          ID separati da virgola. Se è vuoto, chiunque trovi il bot può usarlo.
-        </p>
-      </div>
-
-      <div className="setup-field-group">
-        <label className="setup-label">Conversazione</label>
-        <div className="setup-input-row">
-          <input
-            className="setup-input"
-            value={historyTurns}
-            onChange={(e) => setHistoryTurns(e.target.value)}
-            placeholder="Messaggi ricordati"
-          />
-          <input
-            className="setup-input"
-            value={maxReplyChars}
-            onChange={(e) => setMaxReplyChars(e.target.value)}
-            placeholder="Caratteri per risposta"
-          />
-        </div>
-      </div>
-
-      <p className="setup-mcp-hint" style={{ marginBottom: 10 }}>
-        Le modifiche valgono subito dopo il salvataggio.
-      </p>
-
-      <div className="setup-actions">
-        <button
-          className="setup-btn setup-btn--primary"
-          onClick={handleSave}
-          disabled={!dirty || saving}
-        >
-          {saving ? <Loader size={14} className="spin" /> : <Settings size={14} />}
-          Salva
-        </button>
-        {!dirty && (
-          <span className="setup-saved-label">
-            <CheckCircle size={12} /> Salvato
-          </span>
-        )}
-      </div>
-    </SectionCard>
+      <p className="setup-hint setup-after">Le modifiche valgono subito dopo il salvataggio.</p>
+      <SaveFoot dirty={dirty} saving={saving} onSave={handleSave} />
+    </Card>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MCP Section
+// MCP servers
 // ─────────────────────────────────────────────────────────────────────────────
+
+function serverState(s: McpServerStatus) {
+  if (s.connected) return { label: 'Collegato', dot: 'dot--good' }
+  if (s.enabled) return s.error ? { label: 'Errore', dot: 'dot--bad' } : { label: 'Collegamento…', dot: 'dot--live' }
+  return { label: 'Disattivato', dot: '' }
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function MCPSection() {
   const [servers, setServers] = useState<McpServerStatus[]>([])
@@ -1323,7 +969,6 @@ function MCPSection() {
   const [toggling, setToggling] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
 
-  // Add-server form state
   const [showAddForm, setShowAddForm] = useState(false)
   const [addTransport, setAddTransport] = useState<'stdio' | 'sse'>('stdio')
   const [addName, setAddName] = useState('')
@@ -1336,8 +981,7 @@ function MCPSection() {
 
   const load = useCallback(async () => {
     try {
-      const s = await fetchMcpServers()
-      setServers(s)
+      setServers(await fetchMcpServers())
     } catch {
       // keep empty
     } finally {
@@ -1354,8 +998,7 @@ function MCPSection() {
       try {
         const s = await fetchMcpServers()
         setServers(s)
-        const stillConnecting = s.some((x) => x.enabled && !x.connected)
-        if (!stillConnecting) clearInterval(id)
+        if (!s.some((x) => x.enabled && !x.connected)) clearInterval(id)
       } catch {
         clearInterval(id)
       }
@@ -1412,17 +1055,12 @@ function MCPSection() {
     setAdding(true)
     setAddError('')
     try {
-      const args = addArgs
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
+      const args = addArgs.trim().split(/\s+/).filter(Boolean)
       const req: AddMcpServerRequest = {
         name: addName.trim(),
         transport: addTransport,
         description: addDesc.trim() || undefined,
-        ...(addTransport === 'stdio'
-          ? { command: addCommand.trim(), args }
-          : { url: addUrl.trim() }),
+        ...(addTransport === 'stdio' ? { command: addCommand.trim(), args } : { url: addUrl.trim() }),
       }
       const server = await addMcpServer(req)
       setServers((s) => [...s.filter((x) => x.name !== server.name), server])
@@ -1438,234 +1076,135 @@ function MCPSection() {
   const totalTools = servers.reduce((n, s) => n + s.tool_count, 0)
 
   return (
-    <SectionCard
-      icon={<Network size={18} />}
+    <Card
       title="Strumenti (MCP)"
-      subtitle="Servizi esterni che ECHO può usare durante le risposte"
+      sub="Servizi esterni che ECHO può usare durante le risposte"
+      action={
+        !loadingServers && servers.length > 0 && (
+          <div className="setup-head-actions">
+            <Chip color={connectedCount > 0 ? 'var(--good)' : undefined}>{connectedCount}/{servers.length} collegati</Chip>
+            {totalTools > 0 && <Chip>{plural(totalTools, 'strumento', 'strumenti')}</Chip>}
+          </div>
+        )
+      }
     >
-      {/* Top bar: stats + reload */}
-      <div className="setup-mcp-topbar">
-        <div className="setup-mcp-stats">
-          {!loadingServers && servers.length > 0 && (
-            <>
-              <span
-                className={`setup-badge ${connectedCount > 0 ? 'setup-badge--ok' : 'setup-badge--idle'}`}
-              >
-                {connectedCount}/{servers.length} collegati
-              </span>
-              {totalTools > 0 && (
-                <span className="setup-badge setup-badge--ok">
-                  {totalTools} tool{totalTools !== 1 ? 's' : ''}
-                </span>
-              )}
-            </>
-          )}
-        </div>
-        <button
-          className="setup-btn setup-btn--ghost setup-btn--sm"
-          onClick={handleReload}
-          disabled={reloading}
-          title="Rileggi mcp.json"
-        >
-          {reloading ? <Loader size={13} className="spin" /> : <RefreshCw size={13} />}
-          Ricarica
-        </button>
-      </div>
-
-      {/* Server list */}
       {loadingServers ? (
-        <div className="setup-loading-row">
-          <Loader size={16} className="spin" />
-          Caricamento…
-        </div>
+        <span className="status"><Spinner />Caricamento…</span>
       ) : servers.length === 0 ? (
-        <div className="setup-mcp-empty">
-          <Server size={28} />
-          <span>Nessuno strumento configurato</span>
-          <p>Aggiungine uno qui sotto o modifica <code>data/mcp.json</code> e ricarica.</p>
-        </div>
+        <EmptyState icon={<Server size={20} />} title="Nessuno strumento configurato">
+          Aggiungine uno qui sotto o modifica <code>data/mcp.json</code> e ricarica.
+        </EmptyState>
       ) : (
-        <div className="setup-mcp-server-list">
+        <ul className="rows">
           {servers.map((s) => {
-            const state = s.connected ? 'collegati' : s.enabled ? 'error' : 'disabled'
+            const st = serverState(s)
             return (
-              <div key={s.name} className={`setup-mcp-server setup-mcp-server--${state}`}>
-                <div className="setup-mcp-server-header">
-                  <div className="setup-mcp-server-info">
-                    <span className="setup-mcp-server-name">{s.name}</span>
-                    <span className="setup-mcp-transport-badge">{s.transport}</span>
-                    {s.connected && s.tool_count > 0 && (
-                      <span className="setup-badge setup-badge--ok setup-badge--sm">
-                        {s.tool_count} tool{s.tool_count !== 1 ? 's' : ''}
-                      </span>
-                    )}
-                  </div>
-                  <div className="setup-mcp-server-actions">
-                    <span className={`setup-mcp-status-dot setup-mcp-status-dot--${state}`} />
-                    <span className="setup-mcp-status-label">{state}</span>
-                    <button
-                      className={`setup-btn setup-btn--ghost setup-btn--sm ${!s.enabled ? 'setup-btn--muted' : ''}`}
-                      onClick={() => handleToggle(s.name, s.enabled)}
-                      disabled={toggling === s.name}
-                      title={s.enabled ? 'Disattiva' : 'Attiva'}
-                    >
-                      {toggling === s.name ? (
-                        <Loader size={13} className="spin" />
-                      ) : (
-                        <Power size={13} />
-                      )}
-                    </button>
-                    <button
-                      className="setup-btn setup-btn--ghost setup-btn--sm setup-btn--danger"
-                      onClick={() => handleRemove(s.name)}
-                      disabled={removing === s.name}
-                      title="Rimuovi"
-                    >
-                      {removing === s.name ? (
-                        <Loader size={13} className="spin" />
-                      ) : (
-                        <Trash2 size={13} />
-                      )}
-                    </button>
-                  </div>
+              <li key={s.name}>
+                <div className="row">
+                  <span className={`dot ${st.dot}`} title={st.label} />
+                  <span className="row-main">
+                    {s.name}
+                    {s.description && <small>{s.description}</small>}
+                  </span>
+                  <Chip>{s.transport}</Chip>
+                  <span className="row-meta">
+                    {st.label}
+                    {s.connected && s.tool_count > 0 && ` · ${plural(s.tool_count, 'strumento', 'strumenti')}`}
+                  </span>
+                  <button
+                    className="icon-btn"
+                    onClick={() => handleToggle(s.name, s.enabled)}
+                    disabled={toggling === s.name}
+                    aria-pressed={s.enabled}
+                    aria-label={`${s.enabled ? 'Disattiva' : 'Attiva'} ${s.name}`}
+                    title={s.enabled ? 'Disattiva' : 'Attiva'}
+                  >
+                    {toggling === s.name ? <Spinner /> : <Power size={14} aria-hidden />}
+                  </button>
+                  <button
+                    className="icon-btn icon-btn--danger"
+                    onClick={() => handleRemove(s.name)}
+                    disabled={removing === s.name}
+                    aria-label={`Rimuovi ${s.name}`}
+                    title="Rimuovi"
+                  >
+                    {removing === s.name ? <Spinner /> : <Trash2 size={14} aria-hidden />}
+                  </button>
                 </div>
-                {s.description && (
-                  <p className="setup-mcp-server-desc">{s.description}</p>
-                )}
                 {s.error && s.enabled && !s.connected && (
-                  <div className="setup-test-result err setup-mcp-server-error">
-                    <XCircle size={13} />
-                    <span>{s.error}</span>
-                  </div>
+                  <div className="row-open"><Notice tone="critical">{s.error}</Notice></div>
                 )}
-              </div>
+              </li>
             )
           })}
-        </div>
+        </ul>
       )}
 
-      {/* Add server */}
-      {!showAddForm ? (
-        <button
-          className="setup-btn setup-btn--secondary"
-          onClick={() => setShowAddForm(true)}
-        >
-          <Plus size={14} />
-          Aggiungi
-        </button>
-      ) : (
-        <form className="setup-mcp-add-form" onSubmit={handleAdd}>
-          <div className="setup-mcp-add-form-title">
-            <Plus size={14} />
-            Nuovo server MCP
-          </div>
-
-          <div className="setup-field-group">
-            <label className="setup-label">Nome *</label>
-            <input
-              className="setup-input"
-              value={addName}
-              onChange={(e) => setAddName(e.target.value)}
-              placeholder="es. fetch, filesystem, brave"
-              required
-              autoFocus
-            />
-          </div>
-
-          <div className="setup-field-group">
-            <label className="setup-label">Trasporto</label>
-            <div className="setup-mcp-transport-tabs">
-              {(['stdio', 'sse'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={`setup-mcp-transport-tab ${addTransport === t ? 'active' : ''}`}
-                  onClick={() => setAddTransport(t)}
-                >
-                  {t}
-                </button>
-              ))}
+      {showAddForm && (
+        <form className="form setup-add" onSubmit={handleAdd}>
+          <h4 className="card-sub">Nuovo server MCP</h4>
+          <div className="form-row">
+            <Field label="Nome">
+              <input className="input" value={addName} onChange={(e) => setAddName(e.target.value)} placeholder="es. fetch, filesystem, brave" required autoFocus />
+            </Field>
+            <div className="field">
+              <span>Trasporto</span>
+              <div className="segmented" role="group" aria-label="Trasporto">
+                {(['stdio', 'sse'] as const).map((t) => (
+                  <button key={t} type="button" aria-pressed={addTransport === t} onClick={() => setAddTransport(t)}>{t}</button>
+                ))}
+              </div>
             </div>
           </div>
 
           {addTransport === 'stdio' ? (
-            <>
-              <div className="setup-field-group">
-                <label className="setup-label">Comando *</label>
-                <input
-                  className="setup-input"
-                  value={addCommand}
-                  onChange={(e) => setAddCommand(e.target.value)}
-                  placeholder="e.g. uvx, npx, python"
-                  required
-                />
-              </div>
-              <div className="setup-field-group">
-                <label className="setup-label">Argomenti</label>
-                <input
-                  className="setup-input"
-                  value={addArgs}
-                  onChange={(e) => setAddArgs(e.target.value)}
-                  placeholder="e.g. mcp-server-fetch  or  @modelcontextprotocol/server-filesystem /tmp"
-                />
-                <p className="setup-mcp-hint">Separati da spazi</p>
-              </div>
-            </>
+            <div className="form-row">
+              <Field label="Comando">
+                <input className="input input--code" value={addCommand} onChange={(e) => setAddCommand(e.target.value)} placeholder="es. uvx, npx, python" required />
+              </Field>
+              <Field label="Argomenti" hint="Separati da spazi">
+                <input className="input input--code" value={addArgs} onChange={(e) => setAddArgs(e.target.value)} placeholder="es. mcp-server-fetch" />
+              </Field>
+            </div>
           ) : (
-            <div className="setup-field-group">
-              <label className="setup-label">URL *</label>
-              <input
-                className="setup-input"
-                value={addUrl}
-                onChange={(e) => setAddUrl(e.target.value)}
-                placeholder="http://localhost:3001/sse"
-                required
-              />
-            </div>
+            <Field label="URL">
+              <input className="input input--code" value={addUrl} onChange={(e) => setAddUrl(e.target.value)} placeholder="http://localhost:3001/sse" required />
+            </Field>
           )}
 
-          <div className="setup-field-group">
-            <label className="setup-label">Descrizione</label>
-            <input
-              className="setup-input"
-              value={addDesc}
-              onChange={(e) => setAddDesc(e.target.value)}
-              placeholder="Facoltativa"
-            />
-          </div>
+          <Field label="Descrizione">
+            <input className="input" value={addDesc} onChange={(e) => setAddDesc(e.target.value)} placeholder="Facoltativa" />
+          </Field>
 
-          {addError && (
-            <div className="setup-test-result err">
-              <XCircle size={13} />
-              <span>{addError}</span>
-            </div>
-          )}
+          {addError && <Notice tone="critical">{addError}</Notice>}
 
-          <div className="setup-actions">
-            <button
-              type="submit"
-              className="setup-btn setup-btn--primary"
-              disabled={adding}
-            >
-              {adding ? <Loader size={14} className="spin" /> : <Plus size={14} />}
+          <div className="card-foot setup-flush">
+            <button type="submit" className="btn btn--primary" disabled={adding}>
+              {adding ? <Spinner /> : <Plus size={14} aria-hidden />}
               Aggiungi
             </button>
-            <button
-              type="button"
-              className="setup-btn setup-btn--ghost"
-              onClick={resetAddForm}
-            >
-              Annulla
-            </button>
+            <button type="button" className="btn btn--quiet" onClick={resetAddForm}>Annulla</button>
           </div>
         </form>
       )}
-    </SectionCard>
+      {!showAddForm && (
+        <div className="card-foot">
+          <button className="btn" onClick={() => setShowAddForm(true)}>
+            <Plus size={14} aria-hidden />
+            Aggiungi un server
+          </button>
+          <button className="btn btn--quiet" onClick={handleReload} disabled={reloading} title="Rileggi data/mcp.json">
+            {reloading ? <Spinner /> : <RefreshCw size={14} aria-hidden />}
+            Ricarica
+          </button>
+        </div>
+      )}
+    </Card>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Behaviour section
+// Agents
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ROUTING: { value: SetupConfig['agent_routing']; label: string; hint: string }[] = [
@@ -1674,10 +1213,7 @@ const ROUTING: { value: SetupConfig['agent_routing']; label: string; hint: strin
   { value: 'off', label: 'Mai', hint: 'Una sola chiamata al modello: la risposta più veloce ed economica.' },
 ]
 
-function BehaviourSection({ config, onSave }: {
-  config: SetupConfig
-  onSave: (updates: Partial<SetupConfig>) => Promise<void>
-}) {
+function BehaviourSection({ config, onSave }: { config: SetupConfig; onSave: Save }) {
   const [routing, setRouting] = useState(config.agent_routing)
   const [failed, setFailed] = useState(false)
 
@@ -1688,23 +1224,28 @@ function BehaviourSection({ config, onSave }: {
   }
 
   return (
-    <SectionCard icon={<Settings size={18} />} title="Agenti" subtitle="Quando più agenti collaborano a una risposta">
+    <Card title="Agenti" sub="Quando più agenti collaborano a una risposta">
       <div className="segmented" role="group" aria-label="Uso degli agenti">
         {ROUTING.map((r) => (
           <button key={r.value} aria-pressed={routing === r.value} onClick={() => pick(r.value)}>{r.label}</button>
         ))}
       </div>
-      <p className="setup-mcp-hint">{failed ? 'Scelta non salvata: riprova.' : ROUTING.find((r) => r.value === routing)?.hint}</p>
-      <p className="setup-mcp-hint">
-        Modifica del proprio codice: <strong>{config.self_modification_enabled ? 'attiva' : 'disattivata'}</strong>.
-        Si cambia solo dal file <code>.env</code>, con <code>SELF_MODIFICATION_ENABLED</code>.
+      <p className={`card-body setup-after${failed ? ' text-critical' : ''}`}>
+        {failed ? 'Scelta non salvata: riprova.' : ROUTING.find((r) => r.value === routing)?.hint}
       </p>
-    </SectionCard>
+      <dl className="kv setup-after">
+        <div>
+          <dt>Modifica del proprio codice</dt>
+          <dd><Chip color={config.self_modification_enabled ? 'var(--good)' : undefined}>{config.self_modification_enabled ? 'Attiva' : 'Disattivata'}</Chip></dd>
+        </div>
+      </dl>
+      <p className="setup-hint">Si cambia solo dal file <code>.env</code>, con <code>SELF_MODIFICATION_ENABLED</code>.</p>
+    </Card>
   )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Root panel
+// Page
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function SetupPanel() {
@@ -1714,7 +1255,9 @@ export default function SetupPanel() {
   const [activeProvider, setActiveProvider] = useState<SetupConfig['llm_provider']>('lm_studio')
   const [savingProvider, setSavingProvider] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true)
+    setError('')
     fetchSetupConfig()
       .then((cfg) => {
         setConfig(cfg)
@@ -1724,77 +1267,66 @@ export default function SetupPanel() {
       .finally(() => setLoading(false))
   }, [])
 
+  useEffect(load, [load])
+
   const handleSave = async (updates: Partial<SetupConfig>) => {
     // Always include llm_provider so the active provider is confirmed on every save,
     // even if the tile-click save somehow failed or was skipped.
     await saveSetupConfig({ ...updates, llm_provider: activeProvider })
-    // Refresh config (best-effort — UI already reflects selection)
-    const fresh = await fetchSetupConfig()
-    setConfig(fresh)
+    setConfig(await fetchSetupConfig())
   }
 
   const handleSelectProvider = async (p: SetupConfig['llm_provider']) => {
     if (p === activeProvider || savingProvider) return
-    setActiveProvider(p)  // update UI immediately
+    setActiveProvider(p) // update UI immediately
     setSavingProvider(true)
     try {
       await saveSetupConfig({ llm_provider: p })
-      const fresh = await fetchSetupConfig()
-      setConfig(fresh)
+      setConfig(await fetchSetupConfig())
     } finally {
       setSavingProvider(false)
     }
   }
 
-  if (loading)
-    return (
-      <div className="setup-loading">
-        <Loader size={24} className="spin" />
-        Caricamento…
-      </div>
-    )
+  if (loading) return <div className="loading">Caricamento…</div>
 
   if (error || !config)
     return (
-      <div className="setup-error-full">
-        <XCircle size={24} />
-        <p>{error || 'Configurazione non disponibile'}</p>
-      </div>
+      <EmptyState title="Impostazioni non disponibili" action={<button className="btn" onClick={load}>Riprova</button>}>
+        {error || 'Configurazione non disponibile'}
+      </EmptyState>
     )
 
   return (
-    <div className="setup-panel">
-      <div className="setup-panel-header">
-        <Settings size={20} />
-        <div>
-          <p className="setup-panel-subtitle">
-            Le chiavi restano nel file .env di questo computer
-          </p>
-        </div>
-        <StatusBadge ok={config.has_github_token} label="GitHub" />
+    <div className="page setup">
+      <div className="toolbar">
+        <span className="text-muted">Le chiavi restano nel file .env di questo computer</span>
+        <Chip color={config.has_github_token ? 'var(--good)' : undefined}>
+          {config.has_github_token ? <><CheckCircle2 size={12} aria-hidden />GitHub collegato</> : 'GitHub non collegato'}
+        </Chip>
       </div>
 
-      <div className="setup-sections">
-        <ProviderSection
-          activeProvider={activeProvider}
-          onSelect={handleSelectProvider}
-          saving={savingProvider}
-        />
-        {activeProvider === 'opencode'    && <OpenCodeSection config={config} onSave={handleSave} />}
-        {activeProvider === 'openrouter'  && <OpenRouterSection config={config} onSave={handleSave} />}
-        {activeProvider === 'cerebras'    && <CerebrasSection config={config} onSave={handleSave} />}
-        {activeProvider === 'unsloth'     && <UnslothSection config={config} onSave={handleSave} />}
-        {activeProvider === 'lm_studio'  && <LMStudioSection config={config} onSave={handleSave} />}
-        {activeProvider === 'openai'      && <OpenAISection config={config} onSave={handleSave} />}
-        {activeProvider === 'groq'        && <GroqSection config={config} onSave={handleSave} />}
-        {activeProvider === 'anthropic'   && <AnthropicSection config={config} onSave={handleSave} />}
-        {activeProvider === 'ollama'      && <OllamaSection config={config} onSave={handleSave} />}
-        <BehaviourSection config={config} onSave={handleSave} />
-        {/* GitHub section always visible — needed for Copilot auth + device flow */}
-        <EmbeddingSection config={config} onSave={handleSave} />
-        <GitHubSection config={config} onSave={handleSave} />
-        <TelegramSection config={config} onSave={handleSave} />
-        <MCPSection />
+      <ProviderSection activeProvider={activeProvider} onSelect={handleSelectProvider} saving={savingProvider} />
+      <div className="setup-cols">
+        <div className="setup-col">
+          {activeProvider === 'opencode' && <OpenCodeSection config={config} onSave={handleSave} />}
+          {activeProvider === 'openrouter' && <OpenRouterSection config={config} onSave={handleSave} />}
+          {activeProvider === 'cerebras' && <CerebrasSection config={config} onSave={handleSave} />}
+          {activeProvider === 'unsloth' && <UnslothSection config={config} onSave={handleSave} />}
+          {activeProvider === 'lm_studio' && <LMStudioSection config={config} onSave={handleSave} />}
+          {activeProvider === 'openai' && <OpenAISection config={config} onSave={handleSave} />}
+          {activeProvider === 'groq' && <GroqSection config={config} onSave={handleSave} />}
+          {activeProvider === 'anthropic' && <AnthropicSection config={config} onSave={handleSave} />}
+          {activeProvider === 'ollama' && <OllamaSection config={config} onSave={handleSave} />}
+          <BehaviourSection config={config} onSave={handleSave} />
+          <TelegramSection config={config} onSave={handleSave} />
+        </div>
+        <div className="setup-col">
+          {/* GitHub is always shown: Copilot needs it, and so does the device flow */}
+          <GitHubSection config={config} onSave={handleSave} />
+          <EmbeddingSection config={config} onSave={handleSave} />
+          <MCPSection />
+        </div>
       </div>
     </div>
   )

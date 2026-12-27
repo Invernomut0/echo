@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import type React from 'react'
+import { Check, ChevronDown, Plus, RefreshCw, Target, Trash2 } from 'lucide-react'
 import {
   type Goal,
   type GoalAction,
@@ -10,25 +12,23 @@ import {
   updateGoalAction,
   updateGoalStatus,
 } from '../api'
+import { fmtWhen } from '../lib/format'
+import { Chip, EmptyState, Notice, PageHead } from './ui'
 
-// ── Colour helpers ─────────────────────────────────────────────────────────────
-
-const STATUS_COLOR: Record<string, string> = {
-  active: '#338ced',
-  achieved: '#00a888',
-  abandoned: '#8c8c97',
+const STATUS: Record<Goal['status'], { label: string; color: string }> = {
+  active: { label: 'Attivo', color: 'var(--accent)' },
+  achieved: { label: 'Raggiunto', color: 'var(--good)' },
+  abandoned: { label: 'Abbandonato', color: 'var(--text-muted)' },
 }
 
-const ACTION_COLOR: Record<string, string> = {
-  done: '#00a888',
-  failed: '#eb6263',
-  pending: '#d28e05',
+const ACTION: Record<GoalAction['status'], { label: string; tone: string }> = {
+  done: { label: 'Riuscita', tone: '#3fc454' },
+  failed: { label: 'Senza esito', tone: 'var(--critical-text)' },
+  pending: { label: 'In corso', tone: 'var(--warning)' },
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  active: 'Attivo', achieved: 'Raggiunto', abandoned: 'Abbandonato',
-  done: 'Riuscita', failed: 'Senza esito', pending: 'In corso',
-}
+const TAG_LABELS: Record<string, string> = { evolution: 'su di sé', curiosity: 'curiosità' }
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** How close the goal is, according to its own check. */
 function GoalCheck({ goal }: { goal: Goal }) {
@@ -64,227 +64,120 @@ function GoalCheck({ goal }: { goal: Goal }) {
   )
 }
 
-// ── Action timeline ────────────────────────────────────────────────────────────
-
-function ActionTimeline({
-  actions,
-  goalId,
-  onMarkDone,
-}: {
-  actions: GoalAction[]
-  goalId: string
-  onMarkDone: (goalId: string, actionId: string) => Promise<void>
-}) {
+function ActionTimeline({ goal, onMarkDone }: { goal: Goal; onMarkDone: (goalId: string, actionId: string) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null)
-  if (!actions.length) return <div style={{ color: '#8c8c97', fontSize: '12px', padding: '8px 0' }}>Ancora nessuna azione.</div>
+  if (!goal.actions.length) return <p className="card-body">Ancora nessuna azione.</p>
   return (
-    <div style={{ borderLeft: '2px solid #2e2e36', paddingLeft: '12px', marginTop: '8px' }}>
-      {actions.map((a) => (
-        <div key={a.id} style={{ marginBottom: '10px', position: 'relative' }}>
-          <div style={{
-            position: 'absolute', left: '-17px', top: '4px',
-            width: '10px', height: '10px', borderRadius: '50%',
-            background: ACTION_COLOR[a.status] ?? '#a9a9b4',
-            border: '2px solid #1a1a1e',
-          }} />
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '2px' }}>
-            <span style={{
-              fontSize: '11px', fontWeight: 700, color: '#8c8c97',
-              background: '#2e2e36', borderRadius: '4px', padding: '1px 5px',
-            }}>#{a.step}</span>
-            <span style={{
-              fontSize: '11px', fontWeight: 600,
-              color: ACTION_COLOR[a.status] ?? '#a9a9b4',
-              textTransform: 'uppercase', letterSpacing: '.04em',
-            }}>{STATUS_LABEL[a.status] ?? a.status}</span>
-            <span style={{ fontSize: '11px', color: '#8c8c97', marginLeft: 'auto' }}>
-              {new Date(a.created_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
-            </span>
+    <ol className="timeline">
+      {goal.actions.map((a) => (
+        <li key={a.id} style={{ '--tone': ACTION[a.status]?.tone } as React.CSSProperties}>
+          <div className="timeline-head">
+            <strong>Passo {a.step}</strong>
+            <span className="text-muted">{ACTION[a.status]?.label ?? a.status}</span>
+            <time className="row-meta" dateTime={a.created_at}>{fmtWhen(a.created_at)}</time>
             {a.status === 'pending' && (
               <button
+                className="btn btn--sm"
                 disabled={busy === a.id}
-                onClick={async () => { setBusy(a.id); await onMarkDone(goalId, a.id); setBusy(null) }}
-                title="Segna come fatta"
-                style={{
-                  fontSize: '11px', padding: '1px 8px', borderRadius: '4px', cursor: 'pointer',
-                  background: '#052e16', color: '#00a888', border: '1px solid #00a888',
-                  marginLeft: '4px',
-                }}
-              >Fatta</button>
+                onClick={async () => { setBusy(a.id); await onMarkDone(goal.id, a.id); setBusy(null) }}
+              >
+                <Check size={13} aria-hidden />Fatta
+              </button>
             )}
           </div>
-          <div style={{ fontSize: '12px', color: '#ececf1' }}>{a.description}</div>
-          {a.result && <div style={{ fontSize: '11px', color: '#a9a9b4', marginTop: '2px', fontStyle: 'italic' }}>{a.result}</div>}
-        </div>
+          <p>{a.description}</p>
+          {a.result && <p className="text-muted">{a.result}</p>}
+        </li>
       ))}
-    </div>
+    </ol>
   )
 }
 
-// ── Goal card ──────────────────────────────────────────────────────────────────
-
-function GoalCard({
-  goal,
-  onUpdate,
-  onDelete,
-  onAddAction,
-  onMarkActionDone,
-}: {
-  goal: Goal
+interface GoalHandlers {
   onUpdate: (id: string, data: Partial<{ status: Goal['status']; description: string }>) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onAddAction: (id: string, description: string, result?: string) => Promise<void>
   onMarkActionDone: (goalId: string, actionId: string) => Promise<void>
-}) {
-  const [expanded, setExpanded] = useState(false)
-  const [addingAction, setAddingAction] = useState(false)
-  const [actionDesc, setActionDesc] = useState('')
-  const [actionResult, setActionResult] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const statusColor = STATUS_COLOR[goal.status] ?? '#a9a9b4'
-  const isActive = goal.status === 'active'
-
-  return (
-    <div style={{
-      background: '#1a1a1e',
-      border: `1px solid ${statusColor}33`,
-      borderLeft: `3px solid ${statusColor}`,
-      borderRadius: '8px',
-      padding: '14px 16px',
-      marginBottom: '10px',
-    }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <span style={{
-              fontSize: '11px', fontWeight: 700, color: statusColor,
-              textTransform: 'uppercase', letterSpacing: '.06em',
-              background: `${statusColor}22`, borderRadius: '4px', padding: '1px 6px',
-            }}>{STATUS_LABEL[goal.status] ?? goal.status}</span>
-            {goal.tags.filter(t => !t.includes(':')).map(t => (
-              <span key={t} style={{
-                fontSize: '11px', color: '#8c8c97',
-                background: '#2e2e36', borderRadius: '4px', padding: '1px 5px',
-              }}>{t === 'evolution' ? 'su di sé' : t === 'curiosity' ? 'curiosità' : t}</span>
-            ))}
-          </div>
-          <div style={{ fontSize: '14px', fontWeight: 600, color: '#ececf1', marginBottom: '4px' }}>{goal.title}</div>
-          {goal.description && <div style={{ fontSize: '12px', color: '#a9a9b4', marginBottom: '8px' }}>{goal.description}</div>}
-          <GoalCheck goal={goal} />
-          {goal.outcome && <div style={{ fontSize: '12px', color: '#a9a9b4', marginTop: '6px' }}>Esito: {goal.outcome}</div>}
-        </div>
-        {/* Expand toggle */}
-        <button
-          onClick={() => setExpanded(e => !e)}
-          style={{ background: 'none', border: 'none', color: '#8c8c97', cursor: 'pointer', padding: '4px', fontSize: '14px' }}
-          title={expanded ? 'Chiudi' : 'Mostra le azioni'}
-        >
-          {expanded ? '▲' : '▼'} {goal.actions.length}
-        </button>
-      </div>
-
-      {/* Action buttons */}
-      {isActive && (
-        <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
-          <button
-            disabled={busy}
-            onClick={async () => { setBusy(true); await onUpdate(goal.id, { status: 'abandoned' }); setBusy(false) }}
-            style={{
-              fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-              background: '#2e2e36', color: '#a9a9b4', border: '1px solid #3a3a44',
-            }}
-          >Abbandona</button>
-          {!goal.metric.type && (
-            <button
-              disabled={busy}
-              onClick={async () => { setBusy(true); await onUpdate(goal.id, { status: 'achieved' }); setBusy(false) }}
-              style={{
-                fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: '#1a1a1e', color: '#00a888', border: '1px solid #00a888',
-              }}
-            >Raggiunto</button>
-          )}
-          <button
-            onClick={() => setAddingAction(a => !a)}
-            style={{
-              fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-              background: '#1a1a1e', color: '#338ced', border: '1px solid #338ced',
-            }}
-          >Aggiungi azione</button>
-        </div>
-      )}
-
-      {/* Manual action form */}
-      {addingAction && (
-        <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <input
-            value={actionDesc}
-            onChange={e => setActionDesc(e.target.value)}
-            placeholder="Che cosa va fatto…"
-            style={{
-              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
-              color: '#ececf1', padding: '5px 8px', fontSize: '12px',
-            }}
-          />
-          <input
-            value={actionResult}
-            onChange={e => setActionResult(e.target.value)}
-            placeholder="Risultato o note (facoltativo)…"
-            style={{
-              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
-              color: '#ececf1', padding: '5px 8px', fontSize: '12px',
-            }}
-          />
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button
-              disabled={!actionDesc.trim() || busy}
-              onClick={async () => {
-                setBusy(true)
-                await onAddAction(goal.id, actionDesc.trim(), actionResult.trim() || undefined)
-                setActionDesc('')
-                setActionResult('')
-                setAddingAction(false)
-                setBusy(false)
-              }}
-              style={{
-                fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: '#06b6d422', color: '#338ced', border: '1px solid #338ced',
-              }}
-            >Salva</button>
-            <button
-              onClick={() => setAddingAction(false)}
-              style={{
-                fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: '#2e2e36', color: '#8c8c97', border: '1px solid #3a3a44',
-              }}
-            >Annulla</button>
-          </div>
-        </div>
-      )}
-
-      {/* Actions timeline */}
-      {expanded && (
-        <div style={{ marginTop: '12px' }}>
-          <ActionTimeline actions={goal.actions} goalId={goal.id} onMarkDone={onMarkActionDone} />
-        </div>
-      )}
-
-      {/* Footer */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '11px', color: '#8c8c97' }}>
-        <span>Creato {new Date(goal.created_at).toLocaleDateString('it-IT')}</span>
-        {goal.achieved_at && <span>Raggiunto {new Date(goal.achieved_at).toLocaleDateString('it-IT')}</span>}
-        <button
-          onClick={async () => { if (window.confirm('Eliminare questo obiettivo?')) await onDelete(goal.id) }}
-          style={{ background: 'none', border: 'none', color: '#8c8c97', cursor: 'pointer', padding: 0, fontSize: '11px' }}
-        >🗑</button>
-      </div>
-    </div>
-  )
 }
 
-// ── New goal form ──────────────────────────────────────────────────────────────
+function GoalCard({ goal, onUpdate, onDelete, onAddAction, onMarkActionDone }: { goal: Goal } & GoalHandlers) {
+  const [open, setOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [desc, setDesc] = useState('')
+  const [result, setResult] = useState('')
+  const [busy, setBusy] = useState(false)
+  const status = STATUS[goal.status] ?? STATUS.abandoned
+  const isActive = goal.status === 'active'
+
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn() } finally { setBusy(false) } }
+
+  return (
+    <section className="card goal">
+      <header className="card-head">
+        <div>
+          <div className="chips goal-chips">
+            <Chip color={status.color}>{status.label}</Chip>
+            {goal.tags.filter((t) => !t.includes(':')).map((t) => <Chip key={t}>{TAG_LABELS[t] ?? t}</Chip>)}
+          </div>
+          <h3>{goal.title}</h3>
+          {goal.description && <p className="goal-desc">{goal.description}</p>}
+        </div>
+        <button
+          className="icon-btn icon-btn--danger"
+          onClick={() => { if (window.confirm(`Eliminare l’obiettivo «${goal.title}»?`)) run(() => onDelete(goal.id)) }}
+          aria-label={`Elimina ${goal.title}`}
+          title="Elimina"
+        >
+          <Trash2 size={15} />
+        </button>
+      </header>
+
+      <GoalCheck goal={goal} />
+      {goal.outcome && <p className="card-body goal-outcome">Esito: {goal.outcome}</p>}
+
+      {adding && (
+        <form
+          className="form goal-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            run(async () => {
+              await onAddAction(goal.id, desc.trim(), result.trim() || undefined)
+              setDesc(''); setResult(''); setAdding(false); setOpen(true)
+            })
+          }}
+        >
+          <div className="form-row">
+            <label className="field"><span>Che cosa va fatto</span><input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} autoFocus /></label>
+            <label className="field"><span>Risultato o note</span><input className="input" value={result} onChange={(e) => setResult(e.target.value)} placeholder="Facoltativo" /></label>
+          </div>
+          <div className="page-head-actions">
+            <button className="btn btn--primary" disabled={!desc.trim() || busy}>Salva l’azione</button>
+            <button type="button" className="btn btn--quiet" onClick={() => setAdding(false)}>Annulla</button>
+          </div>
+        </form>
+      )}
+
+      <footer className="card-foot">
+        <button className="disclosure" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <ChevronDown size={15} aria-hidden />
+          {goal.actions.length === 1 ? '1 azione' : `${goal.actions.length} azioni`}
+        </button>
+        <span className="row-meta">
+          Creato il {fmtDate(goal.created_at)}{goal.achieved_at && ` · raggiunto il ${fmtDate(goal.achieved_at)}`}
+        </span>
+        {isActive && (
+          <span className="page-head-actions goal-actions">
+            {!adding && <button className="btn btn--sm" onClick={() => setAdding(true)}><Plus size={13} aria-hidden />Aggiungi azione</button>}
+            {!goal.metric.type && <button className="btn btn--sm" disabled={busy} onClick={() => run(() => onUpdate(goal.id, { status: 'achieved' }))}><Check size={13} aria-hidden />Raggiunto</button>}
+            <button className="btn btn--sm btn--quiet" disabled={busy} onClick={() => run(() => onUpdate(goal.id, { status: 'abandoned' }))}>Abbandona</button>
+          </span>
+        )}
+      </footer>
+
+      {open && <div className="goal-timeline"><ActionTimeline goal={goal} onMarkDone={onMarkActionDone} /></div>}
+    </section>
+  )
+}
 
 function NewGoalForm({ onSave, onCancel }: { onSave: (d: { title: string; description: string; priority: number }) => Promise<void>; onCancel: () => void }) {
   const [title, setTitle] = useState('')
@@ -293,82 +186,42 @@ function NewGoalForm({ onSave, onCancel }: { onSave: (d: { title: string; descri
   const [busy, setBusy] = useState(false)
 
   return (
-    <div style={{
-      background: '#1a1a1e', border: '1px solid #06b6d444', borderRadius: '8px',
-      padding: '14px', marginBottom: '12px',
-    }}>
-      <div style={{ fontSize: '12px', fontWeight: 700, color: '#338ced', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '.06em' }}>Nuovo obiettivo</div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <input
-          value={title}
-          onChange={e => setTitle(e.target.value)}
-          placeholder="Titolo…"
-          style={{
-            background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
-            color: '#ececf1', padding: '6px 10px', fontSize: '13px',
-          }}
-        />
-        <textarea
-          value={description}
-          onChange={e => setDescription(e.target.value)}
-          placeholder="Descrizione (facoltativa)…"
-          rows={2}
-          style={{
-            background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
-            color: '#ececf1', padding: '6px 10px', fontSize: '12px', resize: 'vertical',
-          }}
-        />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: '#a9a9b4' }}>
-          <span>Priorità</span>
-          <input
-            type="range" min={0} max={1} step={0.05} value={priority}
-            onChange={e => setPriority(Number(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ color: '#338ced', fontWeight: 600, minWidth: '32px' }}>{Math.round(priority * 100)}%</span>
+    <section className="card">
+      <header className="card-head"><div><h3>Nuovo obiettivo</h3><p>ECHO lo affianca a quelli che si dà da solo</p></div></header>
+      <form
+        className="form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setBusy(true)
+          try { await onSave({ title: title.trim(), description: description.trim(), priority }) } finally { setBusy(false) }
+        }}
+      >
+        <label className="field"><span>Titolo</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+        <label className="field"><span>Descrizione</span><textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Facoltativa" /></label>
+        <label className="field">
+          <span>Priorità: {Math.round(priority * 100)}%</span>
+          <input type="range" min={0} max={1} step={0.05} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
+        </label>
+        <div className="page-head-actions">
+          <button className="btn btn--primary" disabled={!title.trim() || busy}>Crea l’obiettivo</button>
+          <button type="button" className="btn btn--quiet" onClick={onCancel}>Annulla</button>
         </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            disabled={!title.trim() || busy}
-            onClick={async () => {
-              setBusy(true)
-              await onSave({ title: title.trim(), description: description.trim(), priority })
-              setBusy(false)
-            }}
-            style={{
-              fontSize: '12px', padding: '5px 14px', borderRadius: '5px', cursor: 'pointer',
-              background: '#06b6d422', color: '#338ced', border: '1px solid #338ced',
-              opacity: !title.trim() || busy ? 0.5 : 1,
-            }}
-          >Crea</button>
-          <button
-            onClick={onCancel}
-            style={{
-              fontSize: '12px', padding: '5px 14px', borderRadius: '5px', cursor: 'pointer',
-              background: '#2e2e36', color: '#8c8c97', border: '1px solid #3a3a44',
-            }}
-          >Annulla</button>
-        </div>
-      </div>
-    </div>
+      </form>
+    </section>
   )
 }
-
-// ── Main panel ─────────────────────────────────────────────────────────────────
 
 export default function GoalsPanel({ active }: { active: boolean }) {
   const [data, setData] = useState<GoalsResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [showNewForm, setShowNewForm] = useState(false)
+  const [showForm, setShowForm] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = async () => {
+    setLoading(true)
     try {
-      setLoading(true)
-      const d = await fetchGoals()
-      setData(d)
+      setData(await fetchGoals())
       setError(null)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
@@ -377,143 +230,69 @@ export default function GoalsPanel({ active }: { active: boolean }) {
     }
   }
 
-  // Auto-refresh every 10 s while tab is active
   useEffect(() => {
-    if (!active) { intervalRef.current && clearInterval(intervalRef.current); return }
+    if (!active) return
     load()
-    intervalRef.current = setInterval(load, 10_000)
-    return () => { intervalRef.current && clearInterval(intervalRef.current) }
+    const id = setInterval(load, 10_000)
+    return () => clearInterval(id)
   }, [active])
 
-  const refresh = async () => { await load() }
-
-  const handleCreate = async (d: { title: string; description: string; priority: number }) => {
-    await createGoal(d)
-    setShowNewForm(false)
-    await refresh()
-  }
-
-  const handleUpdate = async (id: string, patch: Partial<{ status: Goal['status']; description: string }>) => {
-    await updateGoalStatus(id, patch)
-    await refresh()
-  }
-
-  const handleDelete = async (id: string) => {
-    await deleteGoal(id)
-    await refresh()
-  }
-
-  const handleAddAction = async (id: string, description: string, result?: string) => {
-    await addGoalAction(id, { description, result: result ?? '' })
-    await refresh()
-  }
-
-  const handleMarkActionDone = async (goalId: string, actionId: string) => {
-    await updateGoalAction(goalId, actionId, { status: 'done' })
-    await refresh()
+  const handlers: GoalHandlers = {
+    onUpdate: async (id, patch) => { await updateGoalStatus(id, patch); await load() },
+    onDelete: async (id) => { await deleteGoal(id); await load() },
+    onAddAction: async (id, description, result) => { await addGoalAction(id, { description, result: result ?? '' }); await load() },
+    onMarkActionDone: async (goalId, actionId) => { await updateGoalAction(goalId, actionId, { status: 'done' }); await load() },
   }
 
   const activeGoals = data?.active ?? []
-  const historyGoals = data?.history ?? []
-  const maxActive = data?.max_active ?? 5
+  const history = data?.history ?? []
+  const max = data?.max_active ?? 5
+  const full = activeGoals.length >= max
 
   return (
-    <div style={{ height: '100%', overflow: 'auto', padding: '20px', fontFamily: 'inherit' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
-        <div>
-          <div style={{ fontSize: '16px', fontWeight: 700, color: '#ececf1' }}>Obiettivi attivi</div>
-          <div style={{ fontSize: '11px', color: '#8c8c97' }}>ECHO li rivede a ogni ciclo di curiosità</div>
-        </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{
-            fontSize: '12px', fontWeight: 700, color: '#338ced',
-            background: '#06b6d422', borderRadius: '6px', padding: '3px 10px',
-            border: '1px solid #06b6d444',
-          }}>
-            {activeGoals.length}/{maxActive} attivi
-          </span>
-          <button
-            onClick={refresh}
-            disabled={loading}
-            style={{
-              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '6px',
-              color: '#8c8c97', cursor: 'pointer', padding: '4px 10px', fontSize: '12px',
-            }}
-          >Aggiorna</button>
-          {activeGoals.length < maxActive && (
-            <button
-              onClick={() => setShowNewForm(f => !f)}
-              style={{
-                background: '#06b6d422', border: '1px solid #338ced', borderRadius: '6px',
-                color: '#338ced', cursor: 'pointer', padding: '4px 12px', fontSize: '12px', fontWeight: 600,
-              }}
-            >Nuovo obiettivo</button>
-          )}
-        </div>
+    <div className="page">
+      <PageHead title="Obiettivi attivi" sub={`${activeGoals.length} su ${max} possibili. ECHO li rivede a ogni ciclo di curiosità`}>
+        <button className="icon-btn" onClick={load} disabled={loading} aria-label="Aggiorna" title="Aggiorna">
+          <RefreshCw size={15} className={loading ? 'spin' : undefined} />
+        </button>
+        <button
+          className="btn btn--primary"
+          onClick={() => setShowForm((f) => !f)}
+          disabled={full}
+          title={full ? `Al massimo ${max} obiettivi attivi: chiudine uno prima` : undefined}
+        >
+          <Plus size={15} aria-hidden />Nuovo obiettivo
+        </button>
+      </PageHead>
+
+      {error && <Notice tone="critical" action={<button className="btn" onClick={load}>Riprova</button>}>Gli obiettivi non si sono caricati. {error}</Notice>}
+
+      <div className="stack">
+        {showForm && <NewGoalForm onSave={async (d) => { await createGoal(d); setShowForm(false); await load() }} onCancel={() => setShowForm(false)} />}
+        {data && activeGoals.length === 0 && !showForm ? (
+          <section className="card">
+            <EmptyState
+              icon={<Target size={20} />}
+              title="Nessun obiettivo attivo"
+              action={<button className="btn" onClick={() => setShowForm(true)}><Plus size={15} aria-hidden />Nuovo obiettivo</button>}
+            >
+              Aggiungine uno tu, oppure aspetta: ECHO ne propone da solo quando trova qualcosa che vale la pena ottenere.
+            </EmptyState>
+          </section>
+        ) : (
+          activeGoals.map((g) => <GoalCard key={g.id} goal={g} {...handlers} />)
+        )}
       </div>
 
-      {error && (
-        <div style={{ background: '#450a0a', border: '1px solid #eb6263', borderRadius: '6px', padding: '10px', color: '#eb6263', marginBottom: '12px', fontSize: '12px' }}>
-          {error}
-        </div>
-      )}
-
-      {showNewForm && (
-        <NewGoalForm
-          onSave={handleCreate}
-          onCancel={() => setShowNewForm(false)}
-        />
-      )}
-
-      {/* Active goals */}
-      {activeGoals.length === 0 && !loading ? (
-        <div style={{
-          textAlign: 'center', color: '#8c8c97', padding: '40px 20px',
-          border: '1px dashed #2e2e36', borderRadius: '8px', marginBottom: '16px',
-        }}>
-          <div style={{ fontSize: '32px', marginBottom: '8px' }}>◎</div>
-          <div style={{ fontSize: '13px' }}>Nessun obiettivo attivo. Usa <strong style={{ color: '#338ced' }}>Nuovo obiettivo</strong> per aggiungerne uno,<br />oppure aspetta: ECHO ne propone da solo.</div>
-        </div>
-      ) : (
-        activeGoals.map(g => (
-          <GoalCard
-            key={g.id}
-            goal={g}
-            onUpdate={handleUpdate}
-            onDelete={handleDelete}
-            onAddAction={handleAddAction}
-            onMarkActionDone={handleMarkActionDone}
-          />
-        ))
-      )}
-
-      {/* History section */}
-      {historyGoals.length > 0 && (
-        <div style={{ marginTop: '20px' }}>
-          <button
-            onClick={() => setShowHistory(h => !h)}
-            style={{
-              background: 'none', border: 'none', cursor: 'pointer',
-              color: '#8c8c97', fontSize: '12px', fontWeight: 600,
-              textTransform: 'uppercase', letterSpacing: '.06em', padding: '0 0 8px',
-              display: 'flex', alignItems: 'center', gap: '6px',
-            }}
-          >
-            {showHistory ? '▲' : '▶'} Conclusi ({historyGoals.length})
+      {history.length > 0 && (
+        <>
+          <button className="disclosure section-disclosure" aria-expanded={showHistory} onClick={() => setShowHistory((h) => !h)}>
+            <ChevronDown size={15} aria-hidden />Conclusi ({history.length})
           </button>
-          {showHistory && historyGoals.map(g => (
-            <GoalCard
-              key={g.id}
-              goal={g}
-              onUpdate={handleUpdate}
-              onDelete={handleDelete}
-              onAddAction={handleAddAction}
-              onMarkActionDone={handleMarkActionDone}
-            />
-          ))}
-        </div>
+          {showHistory && <div className="stack">{history.map((g) => <GoalCard key={g.id} goal={g} {...handlers} />)}</div>}
+        </>
       )}
+      {!data && !error && <div className="loading">Caricamento…</div>}
     </div>
   )
 }

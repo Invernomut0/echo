@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { useMemories, useVectorStatus, useSemanticMemories, useChunks } from '../hooks'
 import { repairMemoryIndex, type ChunkItem, type MemoryItem, type MemoryWithChunks } from '../api'
 import { fmtNumber, fmtPercent, fmtWhen } from '../lib/format'
@@ -8,7 +9,7 @@ import { KpiTile, Meter, Notice } from './ui'
 
 function MemoryCard({ m }: { m: MemoryItem }) {
   return (
-    <article className="memory" style={{ opacity: m.is_dormant ? 0.7 : 1 }}>
+    <article className={`memory${m.is_dormant ? ' memory--dormant' : ''}`}>
       <p>{m.content}</p>
       <footer>
         <time dateTime={m.created_at}>{fmtWhen(m.created_at)}</time>
@@ -28,156 +29,55 @@ type PanelTab = 'episodic' | 'semantic' | 'dormant' | 'chunks'
 
 // ── Chunk viewer components ────────────────────────────────────────────────────
 
-/** Mini heat-map bar showing the first N embedding dimensions. */
+/** The first dimensions of the vector, as a heat strip: what ECHO compares when it searches by meaning. */
 function EmbeddingPreview({ values }: { values: number[] }) {
   if (values.length === 0) return null
   const min = Math.min(...values)
-  const max = Math.max(...values)
-  const range = max - min || 1
+  const range = Math.max(...values) - min || 1
   return (
-    <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', marginTop: 8 }}>
+    <div className="embedding" aria-label={`Prime ${values.length} dimensioni del vettore`}>
       {values.map((v, i) => {
         const norm = (v - min) / range
-        // cool → warm gradient (blue-purple → orange)
-        const r = Math.round(30 + norm * 200)
-        const g = Math.round(80 + norm * 40)
-        const b = Math.round(220 - norm * 180)
-        return (
-          <div
-            key={i}
-            title={`dim ${i}: ${v.toFixed(4)}`}
-            style={{
-              width: 14,
-              height: Math.round(8 + norm * 20),
-              borderRadius: 2,
-              background: `rgb(${r},${g},${b})`,
-              opacity: 0.85,
-              flexShrink: 0,
-            }}
-          />
-        )
+        return <i key={i} title={`dimensione ${i}: ${v.toFixed(4)}`} style={{ height: 8 + norm * 20, background: `color-mix(in srgb, #e76624 ${Math.round(norm * 100)}%, #338ced)` }} />
       })}
-      <span style={{ fontSize: 11, color: '#8c8c97', marginLeft: 4, alignSelf: 'center' }}>
-        dimensioni 0–{values.length - 1}
-      </span>
+      <small>dimensioni 0–{values.length - 1}</small>
     </div>
   )
 }
 
 function ChunkCard({ chunk }: { chunk: ChunkItem }) {
   return (
-    <div
-      style={{
-        background: '#0f0f1a',
-        borderRadius: 6,
-        padding: '8px 12px',
-        marginBottom: 6,
-        borderLeft: '3px solid #4f46e5',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-        <span style={{ fontSize: 11, color: '#9887ef', fontWeight: 700 }}>
-          frammento {chunk.chunk_index}
-        </span>
-        <span style={{ fontSize: 11, color: '#8c8c97' }}>
-          {chunk.char_count.toLocaleString('it-IT')} caratteri · {chunk.embedding_dim} dimensioni
-        </span>
+    <li className="chunk">
+      <div className="timeline-head">
+        <strong>Frammento {chunk.chunk_index + 1}</strong>
+        <span className="row-meta">{chunk.char_count.toLocaleString('it-IT')} caratteri · {chunk.embedding_dim} dimensioni</span>
       </div>
-      <p
-        style={{
-          fontSize: 12,
-          color: '#ececf1',
-          margin: 0,
-          lineHeight: 1.55,
-          wordBreak: 'break-word',
-        }}
-      >
-        {chunk.text.length > 300 ? chunk.text.slice(0, 300) + '…' : chunk.text}
-      </p>
+      <p>{chunk.text.length > 300 ? chunk.text.slice(0, 300) + '…' : chunk.text}</p>
       <EmbeddingPreview values={chunk.embedding_preview} />
-    </div>
+    </li>
   )
 }
 
 function MemoryChunksCard({ mem }: { mem: MemoryWithChunks }) {
-  const [expanded, setExpanded] = useState(false)
+  const [open, setOpen] = useState(false)
   return (
-    <div
-      style={{
-        background: '#1a1a2e',
-        borderRadius: 8,
-        padding: '10px 14px',
-        marginBottom: 10,
-        border: '1px solid #2e2e36',
-      }}
-    >
-      {/* Clickable header */}
-      <div
-        style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}
-        onClick={() => setExpanded(e => !e)}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
-          <code style={{ fontSize: 11, color: '#9887ef', fontFamily: 'monospace' }}>
-            {mem.memory_id.slice(0, 8)}
-          </code>
-          <span
-            style={{
-              fontSize: 11,
-              background: '#2e2e36',
-              color: '#a9a9b4',
-              borderRadius: 10,
-              padding: '1px 7px',
-            }}
-          >
-            {mem.chunk_count} chunk{mem.chunk_count !== 1 ? 's' : ''}
-          </span>
-          <span
-            style={{
-              fontSize: 11,
-              background: '#312e81',
-              color: '#9887ef',
-              borderRadius: 10,
-              padding: '1px 7px',
-            }}
-          >
-            sal {mem.salience.toFixed(2)}
-          </span>
-          {mem.tags.slice(0, 3).map(t => (
-            <span
-              key={t}
-              style={{
-                fontSize: 11,
-                background: '#1e1e40',
-                color: '#9887ef',
-                borderRadius: 10,
-                padding: '1px 6px',
-              }}
-            >
-              {t}
-            </span>
-          ))}
-        </div>
-        <span style={{ color: '#8c8c97', fontSize: 14, marginLeft: 8, flexShrink: 0 }}>
-          {expanded ? '▲' : '▼'}
-        </span>
-      </div>
-
-      {/* Content preview */}
-      <p style={{ fontSize: 12, color: '#a9a9b4', margin: '6px 0 0', lineHeight: 1.45 }}>
-        {mem.content.length > 160 ? mem.content.slice(0, 160) + '…' : mem.content}
-      </p>
-
-      {/* Expanded: individual chunks */}
-      {expanded && (
-        <div style={{ marginTop: 10 }}>
-          {mem.chunks.length === 0 ? (
-            <p style={{ color: '#8c8c97', fontSize: 12 }}>Questo ricordo non è nell’indice.</p>
-          ) : (
-            mem.chunks.map(c => <ChunkCard key={c.chunk_id} chunk={c} />)
-          )}
-        </div>
+    <article className="memory">
+      <button className="row memory-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="row-main">{mem.content.length > 160 ? mem.content.slice(0, 160) + '…' : mem.content}</span>
+        <ChevronDown size={15} className="chev" aria-hidden />
+      </button>
+      <footer>
+        <code title={mem.memory_id}>{mem.memory_id.slice(0, 8)}</code>
+        <span>{mem.chunk_count === 1 ? '1 frammento' : `${mem.chunk_count} frammenti`}</span>
+        <span>importanza {fmtPercent(mem.salience)}</span>
+        {mem.tags.slice(0, 3).map((t) => <span key={t} className="tag">{t}</span>)}
+      </footer>
+      {open && (
+        mem.chunks.length === 0
+          ? <p className="card-body chunk-none">Questo ricordo non è nell’indice.</p>
+          : <ol className="timeline chunks">{mem.chunks.map((c) => <ChunkCard key={c.chunk_id} chunk={c} />)}</ol>
       )}
-    </div>
+    </article>
   )
 }
 

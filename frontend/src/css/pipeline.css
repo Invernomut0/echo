@@ -1,0 +1,20 @@
+/* Percorso della risposta: one card per phase. */
+.pp-phase .card-head { align-items: center; }
+.pp-phase h3 { display: flex; align-items: center; gap: 8px; }
+.pp-phase h3 svg { flex: none; color: var(--c); }
+.pp-phase .card-head .chips { justify-content: flex-end; align-items: center; }
+
+.pp-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.pp-note { font-size: 13px; color: var(--text-muted); }
+.pp-quote { padding: 8px 12px; background: var(--bg-panel); border-left: 2px solid var(--c); border-radius: var(--radius-sm); font-size: 13px; line-height: 1.6; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.pp-snippets { display: grid; gap: 2px; list-style: none; font-size: 13px; color: var(--text-secondary); }
+.pp-snippets li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-snippets q { quotes: '“' '”'; }
+
+.pp-ws > li { padding: 10px 0; }
+.pp-ws-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+.pp-ws-head span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.pp-ws .meter { margin-bottom: 0; }
+
+@media (max-width: 640px) { .pp-meters { grid-template-columns: minmax(0, 1fr); } }

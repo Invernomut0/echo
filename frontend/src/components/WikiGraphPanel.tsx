@@ -1,8 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type React from 'react'
 import ForceGraph3DLib from '3d-force-graph'
 import type { ForceGraph3DInstance } from '3d-force-graph'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import {
+  AlertCircle,
+  ArrowUp,
+  BookOpen,
+  Check,
+  FileText,
+  FlaskConical,
+  Lightbulb,
+  MessageCircleQuestion,
+  Paperclip,
+  PenLine,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  Upload,
+  User,
+  X,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import {
   fetchWikiGraph,
   fetchWikiPage,
@@ -12,6 +30,9 @@ import {
   queryWiki,
 } from '../api'
 import type { WikiNode, WikiLink, WikiGraphData } from '../api'
+import MarkdownContent from './Markdown'
+import { Chip, EmptyState, Notice, PageHead } from './ui'
+import '../css/graphs.css'
 
 // ── Category colours ────────────────────────────────────────────────────────
 const CAT_COLOR: Record<string, string> = {
@@ -26,12 +47,15 @@ const CAT_LABEL: Record<string, string> = {
   sources:    'Fonti',
   syntheses:  'Sintesi',
 }
-const CAT_EMOJI: Record<string, string> = {
-  entities:   '👤',
-  concepts:   '💡',
-  sources:    '📄',
-  syntheses:  '🔬',
+const CAT_ICON: Record<string, LucideIcon> = {
+  entities:   User,
+  concepts:   Lightbulb,
+  sources:    FileText,
+  syntheses:  FlaskConical,
 }
+const CATS = ['entities', 'concepts', 'sources', 'syntheses']
+
+const tint = (color: string) => ({ '--c': color }) as React.CSSProperties
 
 function nodeColor(n: WikiNode, selected: WikiNode | null): string {
   if (selected?.id === n.id) return '#ffffff'
@@ -50,56 +74,64 @@ function isWebGLAvailable(): boolean {
 
 // ── Sub-panel components ─────────────────────────────────────────────────────
 
-function NodeDetail({
-  node,
-  onClose,
-}: {
-  node: WikiNode
-  onClose: () => void
-}) {
+function CategoryChip({ category }: { category: string }) {
+  const Icon = CAT_ICON[category]
+  return (
+    <Chip color={CAT_COLOR[category] ?? '#8c8c97'}>
+      {Icon && <Icon size={12} aria-hidden />}
+      {CAT_LABEL[category] ?? category}
+    </Chip>
+  )
+}
+
+/** The page's YAML header is metadata (already shown above), not text to read. */
+const stripFrontmatter = (md: string) => md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
+
+function NodeDetail({ node }: { node: WikiNode }) {
   const [body, setBody] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
+    // Ignore a page that arrives after another node was opened.
+    let current = true
     setLoading(true)
     fetchWikiPage(node.path)
-      .then(setBody)
-      .catch(() => setBody('*Impossibile caricare la pagina.*'))
-      .finally(() => setLoading(false))
+      .then(b => { if (current) setBody(b) })
+      .catch(() => { if (current) setBody('*Impossibile caricare la pagina.*') })
+      .finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
   }, [node.path])
 
   return (
-    <div style={panelStyle}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <span style={{ color: CAT_COLOR[node.category] ?? '#8c8c97', fontWeight: 700, fontSize: 13 }}>
-          {CAT_EMOJI[node.category]} {CAT_LABEL[node.category] ?? node.category}
-        </span>
-        <button onClick={onClose} style={closeBtnStyle}>✕</button>
+    <>
+      <div className="chips">
+        <CategoryChip category={node.category} />
+        {node.tags.map(t => <Chip key={t}>{t}</Chip>)}
       </div>
-      <div style={{ color: '#ececf1', fontWeight: 600, fontSize: 14, marginBottom: 6 }}>{node.title}</div>
-      {node.tags.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
-          {node.tags.map(t => (
-            <span key={t} style={tagStyle}>{t}</span>
-          ))}
+      <p className="graph-meta">
+        {node.degree === 1 ? '1 collegamento' : `${node.degree} collegamenti`} · {node.path}
+      </p>
+      {loading ? (
+        <p className="graph-md text-muted">Caricamento…</p>
+      ) : (
+        <div className="chat-bubble md prose graph-md">
+          <MarkdownContent content={stripFrontmatter(body ?? '')} />
         </div>
       )}
-      <div style={{ color: '#8c8c97', fontSize: 11, marginBottom: 10 }}>
-        Grado: <span style={{ color: '#a9a9b4' }}>{node.degree}</span>
-        &nbsp;·&nbsp;{node.path}
-      </div>
-      <div style={{ borderTop: '1px solid #2e2e36', paddingTop: 10 }}>
-        {loading ? (
-          <span style={{ color: '#8c8c97', fontSize: 12 }}>Caricamento…</span>
-        ) : (
-          <div style={{ color: '#ececf1', fontSize: 12, lineHeight: 1.6, maxHeight: 320, overflowY: 'auto' }}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{body ?? ''}</ReactMarkdown>
-          </div>
-        )}
-      </div>
-    </div>
+    </>
   )
 }
+
+const SOURCE_TYPES: [string, string][] = [
+  ['document', 'Documento'],
+  ['article', 'Articolo'],
+  ['paper', 'Paper'],
+  ['book', 'Libro'],
+  ['note', 'Nota'],
+  ['text', 'Testo generico'],
+]
+
+interface IngestResult { ok: boolean; text: string }
 
 function IngestPanel({ onDone }: { onDone: () => void }) {
   const [tab, setTab] = useState<'file' | 'text'>('file')
@@ -107,10 +139,13 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
   const [text, setText] = useState('')
   const [type, setType] = useState('document')
   const [loading, setLoading] = useState(false)
-  const [results, setResults] = useState<string[]>([])
+  const [results, setResults] = useState<IngestResult[]>([])
   const [dragOver, setDragOver] = useState(false)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const doneTimer = useRef<number>()
+
+  useEffect(() => () => window.clearTimeout(doneTimer.current), [])
 
   const ACCEPTED = '.txt,.md,.pdf'
 
@@ -133,12 +168,11 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
     setResults([])
     try {
       const res = await ingestWikiFiles(pendingFiles, type)
-      const msgs = res.map(r => `✓ ${r.title}: ${r.entities} entità, ${r.concepts} concetti, ${r.pages_written.length} pagine`)
-      setResults(msgs)
+      setResults(res.map(r => ({ ok: true, text: `${r.title}: ${r.entities} entità, ${r.concepts} concetti, ${r.pages_written.length} pagine` })))
       setPendingFiles([])
-      setTimeout(onDone, 1600)
+      doneTimer.current = window.setTimeout(onDone, 1600)
     } catch (e) {
-      setResults([`✗ Errore: ${String(e)}`])
+      setResults([{ ok: false, text: `Errore: ${String(e)}` }])
     } finally {
       setLoading(false)
     }
@@ -150,124 +184,98 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
     setResults([])
     try {
       const r = await ingestWikiSource(title.trim(), text.trim(), type)
-      setResults([`✓ ${r.title}: ${r.entities} entità, ${r.concepts} concetti, ${r.pages_written.length} pagine.`])
-      setTimeout(onDone, 1200)
+      setResults([{ ok: true, text: `${r.title}: ${r.entities} entità, ${r.concepts} concetti, ${r.pages_written.length} pagine` }])
+      doneTimer.current = window.setTimeout(onDone, 1200)
     } catch (e) {
-      setResults([`✗ Errore: ${String(e)}`])
+      setResults([{ ok: false, text: `Errore: ${String(e)}` }])
     } finally {
       setLoading(false)
     }
   }
 
-  const tabBtnStyle = (active: boolean): React.CSSProperties => ({
-    flex: 1, padding: '5px 0', fontSize: 12, cursor: 'pointer', border: 'none',
-    borderRadius: 4, background: active ? '#2e2e36' : 'transparent',
-    color: active ? '#ececf1' : '#8c8c97', fontWeight: active ? 600 : 400,
-  })
-
-  const dropZoneStyle: React.CSSProperties = {
-    border: `2px dashed ${dragOver ? '#d28e05' : '#8c8c97'}`,
-    borderRadius: 6, padding: '18px 12px', textAlign: 'center',
-    cursor: 'pointer', marginTop: 8,
-    background: dragOver ? '#f59e0b08' : 'transparent',
-    color: '#8c8c97', fontSize: 12, transition: 'all .15s',
-  }
-
   return (
-    <div style={panelStyle}>
-      <div style={{ color: '#ececf1', fontWeight: 600, marginBottom: 10 }}>Aggiungi alla wiki</div>
+    <div className="graph-form">
+      <label className="field">
+        <span>Tipo di fonte</span>
+        <select className="input" value={type} onChange={e => setType(e.target.value)}>
+          {SOURCE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </label>
 
-      {/* Tipo sorgente */}
-      <select value={type} onChange={e => setType(e.target.value)} style={{ ...inputStyle, marginBottom: 8 }}>
-        <option value="document">Documento</option>
-        <option value="article">Articolo</option>
-        <option value="paper">Paper</option>
-        <option value="book">Libro</option>
-        <option value="note">Nota</option>
-        <option value="text">Testo generico</option>
-      </select>
-
-      {/* Tab switcher */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-        <button style={tabBtnStyle(tab === 'file')} onClick={() => setTab('file')}>📎 File</button>
-        <button style={tabBtnStyle(tab === 'text')} onClick={() => setTab('text')}>✏️ Testo</button>
+      <div className="segmented" role="group" aria-label="Cosa aggiungere">
+        <button aria-pressed={tab === 'file'} onClick={() => setTab('file')}>File</button>
+        <button aria-pressed={tab === 'text'} onClick={() => setTab('text')}>Testo</button>
       </div>
 
       {tab === 'file' ? (
         <>
-          {/* Drop zone */}
-          <div
-            style={dropZoneStyle}
+          <button
+            type="button"
+            className={`graph-drop${dragOver ? ' graph-drop--over' : ''}`}
             onDragOver={e => { e.preventDefault(); setDragOver(true) }}
             onDragLeave={() => setDragOver(false)}
             onDrop={e => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files) }}
             onClick={() => fileInputRef.current?.click()}
           >
-            Trascina qui i file o clicca<br />
-            <span style={{ color: '#8c8c97' }}>.txt · .md · .pdf — più file contemporaneamente</span>
-          </div>
+            <Upload size={18} aria-hidden />
+            Trascina qui i file o fai clic per sceglierli
+            <small>.txt, .md o .pdf, anche più di uno</small>
+          </button>
           <input
             ref={fileInputRef}
             type="file"
             multiple
             accept={ACCEPTED}
-            style={{ display: 'none' }}
+            hidden
             onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }}
           />
 
-          {/* File list */}
           {pendingFiles.length > 0 && (
-            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <ul className="graph-files">
               {pendingFiles.map(f => (
-                <div key={f.name} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#1a1a1e', borderRadius: 4, padding: '4px 8px' }}>
-                  <span style={{ fontSize: 11, color: '#ececf1', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {f.name} <span style={{ color: '#8c8c97' }}>({(f.size / 1024).toFixed(0)} KB)</span>
-                  </span>
-                  <button onClick={() => removeFile(f.name)} style={{ border: 'none', background: 'none', color: '#eb6263', cursor: 'pointer', fontSize: 13, lineHeight: 1 }}>✕</button>
-                </div>
+                <li key={f.name}>
+                  <Paperclip size={12} aria-hidden />
+                  <span>{f.name} <small>{(f.size / 1024).toFixed(0)} KB</small></span>
+                  <button className="icon-btn icon-btn--danger" onClick={() => removeFile(f.name)} aria-label={`Togli ${f.name}`} title="Togli">
+                    <X size={13} />
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
-          <button
-            onClick={handleFileIngest}
-            disabled={loading || !pendingFiles.length}
-            style={{ ...btnStyle, marginTop: 10 }}
-          >
-            {loading ? `Elaborazione ${pendingFiles.length} file…` : `Ingesta ${pendingFiles.length || ''} file`}
+          <button className="btn btn--primary" onClick={handleFileIngest} disabled={loading || !pendingFiles.length}>
+            {loading
+              ? `Elaborazione di ${pendingFiles.length} file…`
+              : pendingFiles.length ? `Aggiungi ${pendingFiles.length} file` : 'Aggiungi i file'}
           </button>
         </>
       ) : (
         <>
-          <input
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-            placeholder="Titolo…"
-            style={inputStyle}
-          />
-          <textarea
-            value={text}
-            onChange={e => setText(e.target.value)}
-            placeholder="Contenuto della sorgente…"
-            rows={6}
-            style={{ ...inputStyle, marginTop: 6, resize: 'vertical', fontFamily: 'inherit' }}
-          />
-          <button
-            onClick={handleTextIngest}
-            disabled={loading || !title.trim() || !text.trim()}
-            style={btnStyle}
-          >
-            {loading ? 'Elaborazione…' : 'Ingesta testo'}
+          <label className="field">
+            <span>Titolo</span>
+            <input className="input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Titolo della fonte" />
+          </label>
+          <label className="field">
+            <span>Contenuto</span>
+            <textarea className="input" value={text} onChange={e => setText(e.target.value)} placeholder="Incolla qui il testo…" rows={6} />
+          </label>
+          <button className="btn btn--primary" onClick={handleTextIngest} disabled={loading || !title.trim() || !text.trim()}>
+            <PenLine size={14} aria-hidden />
+            {loading ? 'Elaborazione…' : 'Aggiungi il testo'}
           </button>
         </>
       )}
 
       {results.length > 0 && (
-        <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <ul className="graph-results" role="status">
           {results.map((r, i) => (
-            <div key={i} style={{ fontSize: 11, color: r.startsWith('✓') ? '#00a888' : '#eb6263' }}>{r}</div>
+            <li key={i} className={r.ok ? 'is-ok' : 'is-err'}>
+              {r.ok ? <Check size={13} aria-hidden /> : <AlertCircle size={13} aria-hidden />}
+              {r.text}
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   )
@@ -279,7 +287,7 @@ function QueryPanel() {
   const [answer, setAnswer] = useState<{ answer: string; pages: string[]; synthesis: string | null } | null>(null)
 
   async function handleQuery() {
-    if (!question.trim()) return
+    if (!question.trim() || loading) return
     setLoading(true)
     setAnswer(null)
     try {
@@ -293,28 +301,27 @@ function QueryPanel() {
   }
 
   return (
-    <div style={panelStyle}>
-      <div style={{ color: '#ececf1', fontWeight: 600, marginBottom: 10 }}>Chiedi alla wiki</div>
-      <div style={{ display: 'flex', gap: 6 }}>
+    <div className="graph-form">
+      <form className="input-row" onSubmit={e => { e.preventDefault(); handleQuery() }}>
         <input
+          className="input"
           value={question}
           onChange={e => setQuestion(e.target.value)}
           placeholder="Fai una domanda…"
-          onKeyDown={e => e.key === 'Enter' && handleQuery()}
-          style={{ ...inputStyle, flex: 1 }}
+          aria-label="Domanda"
         />
-        <button onClick={handleQuery} disabled={loading || !question.trim()} style={{ ...btnStyle, width: 'auto', paddingInline: 12 }}>
-          {loading ? '…' : '→'}
+        <button type="submit" className="btn btn--primary" disabled={loading || !question.trim()} aria-label="Chiedi" title="Chiedi">
+          {loading ? <RefreshCw size={14} className="spin" aria-hidden /> : <ArrowUp size={14} aria-hidden />}
         </button>
-      </div>
+      </form>
       {answer && (
-        <div style={{ marginTop: 10 }}>
-          <div style={{ color: '#a9a9b4', fontSize: 11, marginBottom: 4 }}>
-            Pagine consultate: {answer.pages.join(', ') || '—'}
-            {answer.synthesis && <span style={{ marginLeft: 6, color: '#00a888' }}>· archiviata come sintesi</span>}
-          </div>
-          <div style={{ color: '#ececf1', fontSize: 12, lineHeight: 1.6, maxHeight: 260, overflowY: 'auto' }}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer.answer}</ReactMarkdown>
+        <div>
+          <p className="graph-meta">
+            Pagine consultate: {answer.pages.join(', ') || 'nessuna'}
+            {answer.synthesis && ' · archiviata come sintesi'}
+          </p>
+          <div className="chat-bubble md prose graph-answer">
+            <MarkdownContent content={answer.answer} />
           </div>
         </div>
       )}
@@ -326,64 +333,15 @@ function LogPanel() {
   const [log, setLog] = useState<string | null>(null)
 
   useEffect(() => {
-    fetchWikiLog(30).then(setLog).catch(() => setLog('*Log non disponibile*'))
+    fetchWikiLog(30).then(setLog).catch(() => setLog('*Registro non disponibile*'))
   }, [])
 
+  if (log == null) return <p className="text-muted">Caricamento…</p>
   return (
-    <div style={{ ...panelStyle, maxHeight: 400, overflowY: 'auto' }}>
-      <div style={{ color: '#ececf1', fontWeight: 600, marginBottom: 8 }}>Registro della wiki</div>
-      <div style={{ color: '#a9a9b4', fontSize: 11, lineHeight: 1.7 }}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{log ?? 'Caricamento…'}</ReactMarkdown>
-      </div>
+    <div className="chat-bubble md graph-log">
+      <MarkdownContent content={log} />
     </div>
   )
-}
-
-// ── Shared micro-styles ───────────────────────────────────────────────────────
-const panelStyle: React.CSSProperties = {
-  background: '#1a1a1e',
-  border: '1px solid #2e2e36',
-  borderRadius: 10,
-  padding: '14px 16px',
-  marginBottom: 10,
-}
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  background: '#0a0f1a',
-  border: '1px solid #2e2e36',
-  borderRadius: 6,
-  color: '#ececf1',
-  fontSize: 12,
-  padding: '6px 10px',
-  outline: 'none',
-  boxSizing: 'border-box',
-}
-const btnStyle: React.CSSProperties = {
-  marginTop: 8,
-  width: '100%',
-  background: '#338ced',
-  border: 'none',
-  borderRadius: 6,
-  color: '#000',
-  fontWeight: 700,
-  fontSize: 12,
-  padding: '7px 0',
-  cursor: 'pointer',
-}
-const closeBtnStyle: React.CSSProperties = {
-  background: 'none',
-  border: 'none',
-  color: '#8c8c97',
-  cursor: 'pointer',
-  fontSize: 14,
-  padding: 2,
-}
-const tagStyle: React.CSSProperties = {
-  background: '#2e2e36',
-  color: '#a9a9b4',
-  borderRadius: 4,
-  fontSize: 11,
-  padding: '2px 6px',
 }
 
 // ── Main panel ────────────────────────────────────────────────────────────────
@@ -394,6 +352,12 @@ interface Props {
 
 type SideMode = 'detail' | 'ingest' | 'query' | 'log' | null
 
+const SIDE_TITLE: Record<Exclude<SideMode, 'detail' | null>, string> = {
+  ingest: 'Aggiungi alla wiki',
+  query: 'Chiedi alla wiki',
+  log: 'Registro della wiki',
+}
+
 export default function WikiGraphPanel({ active }: Props) {
   const mountRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<ForceGraph3DInstance | null>(null)
@@ -401,6 +365,7 @@ export default function WikiGraphPanel({ active }: Props) {
 
   const [data, setData] = useState<WikiGraphData>({ nodes: [], links: [], stats: { total_pages: 0, total_links: 0, by_category: {} } })
   const [loading, setLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [selectedNode, setSelectedNode] = useState<WikiNode | null>(null)
   const [hiddenCats, setHiddenCats] = useState<Set<string>>(new Set())
   const [search, setSearch] = useState('')
@@ -416,6 +381,7 @@ export default function WikiGraphPanel({ active }: Props) {
       // silently ignore — wiki may be empty
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }, [])
 
@@ -582,146 +548,192 @@ export default function WikiGraphPanel({ active }: Props) {
     })
   }, [highlighted, selectedNode])
 
+  const selectNode = (n: WikiNode) => {
+    const next = selectedNode?.id === n.id ? null : n
+    selectedNodeRef.current = next
+    setSelectedNode(next)
+    setSideMode(next ? 'detail' : null)
+  }
+  const closeSide = () => {
+    if (sideMode === 'detail') {
+      selectedNodeRef.current = null
+      setSelectedNode(null)
+    }
+    setSideMode(null)
+  }
+  const toggleSide = (mode: Exclude<SideMode, 'detail' | null>) => setSideMode(m => (m === mode ? null : mode))
+
+  const sideTitle = sideMode === 'detail' ? selectedNode?.title : sideMode ? SIDE_TITLE[sideMode] : null
+  const sideBody = sideMode === 'detail' ? selectedNode && <NodeDetail node={selectedNode} />
+    : sideMode === 'ingest' ? <IngestPanel onDone={() => { setSideMode(null); load() }} />
+    : sideMode === 'query' ? <QueryPanel />
+    : sideMode === 'log' ? <LogPanel />
+    : null
+  const closeButton = (
+    <button className="icon-btn" onClick={closeSide} aria-label="Chiudi il pannello" title="Chiudi">
+      <X size={15} />
+    </button>
+  )
+
+  const isEmpty = loaded && !loading && data.nodes.length === 0
+
+  const categoryFilters = (
+    <div className="chips" role="group" aria-label="Categorie da mostrare">
+      {CATS.map(cat => {
+        const Icon = CAT_ICON[cat]
+        const on = !hiddenCats.has(cat)
+        return (
+          <button
+            key={cat}
+            className="chip chip--tone"
+            style={tint(CAT_COLOR[cat])}
+            aria-pressed={on}
+            onClick={() => toggleCat(cat)}
+            title={on ? `Nascondi: ${CAT_LABEL[cat]}` : `Mostra: ${CAT_LABEL[cat]}`}
+          >
+            <Icon size={12} aria-hidden />
+            <span>{CAT_LABEL[cat]}</span>
+            <b>{data.stats.by_category[cat] ?? 0}</b>
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  const actions = (
+    <>
+      <button className="btn btn--sm" onClick={load} disabled={loading} aria-label="Ricarica" title="Ricarica">
+        <RefreshCw size={14} className={loading ? 'spin' : undefined} aria-hidden />
+      </button>
+      <button className="btn btn--sm" aria-pressed={sideMode === 'ingest'} onClick={() => toggleSide('ingest')}>
+        <Plus size={14} aria-hidden />Aggiungi
+      </button>
+      <button className="btn btn--sm" aria-pressed={sideMode === 'query'} onClick={() => toggleSide('query')}>
+        <MessageCircleQuestion size={14} aria-hidden />Chiedi
+      </button>
+      <button className="btn btn--sm" aria-pressed={sideMode === 'log'} onClick={() => toggleSide('log')}>
+        <ScrollText size={14} aria-hidden />Registro
+      </button>
+    </>
+  )
+
+  const searchBox = (
+    <input
+      className="search"
+      type="search"
+      value={search}
+      onChange={e => setSearch(e.target.value)}
+      placeholder="Cerca una pagina…"
+      aria-label="Cerca una pagina"
+    />
+  )
+
+  const emptyState = (
+    <EmptyState icon={<BookOpen size={20} />} title="La wiki è vuota">
+      Aggiungi un documento con il pulsante Aggiungi.
+    </EmptyState>
+  )
+
+  // ── Without WebGL: the same pages as a list ────────────────────────────────
   if (!webgl) {
+    const listed = data.nodes.filter(n => !hiddenCats.has(n.category) && (!search.trim() || highlighted.has(n.id)))
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121215', color: '#8c8c97', fontSize: 13 }}>
-        ⬡ WebGL non disponibile in questo ambiente
+      <div className="page">
+        <PageHead title="Pagine e collegamenti" sub={`${data.stats.total_pages} pagine · ${data.stats.total_links} link`}>
+          {actions}
+        </PageHead>
+        <Notice tone="warning">
+          Il grafo 3D non è disponibile: WebGL è disattivato in questo browser. Qui sotto trovi le stesse pagine in elenco.
+        </Notice>
+        <div className="toolbar">
+          {categoryFilters}
+          {searchBox}
+        </div>
+        <div className="grid graph-page-grid">
+          <section className="card" style={{ '--span': sideMode ? 7 : 12 } as React.CSSProperties}>
+            <header className="card-head">
+              <div>
+                <h3>Pagine</h3>
+                <p>{search.trim() ? `${listed.length} trovate` : 'Apri una pagina per leggerla'}</p>
+              </div>
+            </header>
+            {isEmpty ? emptyState : !loaded ? (
+              <div className="card-empty">Caricamento…</div>
+            ) : listed.length === 0 ? (
+              <div className="card-empty">Nessuna pagina corrisponde.</div>
+            ) : (
+              <ul className="rows graph-rows">
+                {listed.map(n => {
+                  const Icon = CAT_ICON[n.category] ?? FileText
+                  return (
+                    <li key={n.id}>
+                      <button
+                        className="row"
+                        style={tint(CAT_COLOR[n.category] ?? '#8c8c97')}
+                        aria-current={selectedNode?.id === n.id}
+                        onClick={() => selectNode(n)}
+                      >
+                        <Icon size={14} aria-hidden />
+                        <span className="row-main">
+                          {n.title}
+                          {n.summary && <small>{n.summary}</small>}
+                        </span>
+                        <span className="row-meta">{n.degree === 1 ? '1 collegamento' : `${n.degree} collegamenti`}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+          {sideMode && (
+            <section className="card" style={{ '--span': 5 } as React.CSSProperties}>
+              <header className="card-head">
+                <div><h3>{sideTitle}</h3></div>
+                {closeButton}
+              </header>
+              {sideBody}
+            </section>
+          )}
+        </div>
       </div>
     )
   }
 
-  const cats = ['entities', 'concepts', 'sources', 'syntheses']
-
   return (
-    <div style={{ flex: 1, display: 'flex', height: '100%', background: '#121215', position: 'relative', overflow: 'hidden' }}>
+    <div className={`graph${sideMode ? ' graph--side' : ''}`}>
 
       {/* 3D Canvas */}
-      <div ref={mountRef} style={{ flex: 1, height: '100%' }} />
+      <div ref={mountRef} className="graph-canvas" />
 
-      {/* Top-left overlay — stats + filters */}
-      <div style={{
-        position: 'absolute', top: 14, left: 14,
-        display: 'flex', flexDirection: 'column', gap: 8,
-        pointerEvents: 'none',
-      }}>
-        {/* Stats badge */}
-        <div style={{
-          background: '#0d111799', backdropFilter: 'blur(8px)',
-          borderRadius: 8, padding: '8px 12px',
-          display: 'flex', gap: 16, fontSize: 11, color: '#a9a9b4',
-          pointerEvents: 'none',
-        }}>
-          <span>⬡ <b style={{ color: '#ececf1' }}>{data.stats.total_pages}</b> pagine</span>
-          <span>⟶ <b style={{ color: '#ececf1' }}>{data.stats.total_links}</b> link</span>
-          {loading && <span style={{ color: '#338ced' }}>⟳</span>}
-        </div>
-
-        {/* Category filters */}
-        <div style={{
-          background: '#0d111799', backdropFilter: 'blur(8px)',
-          borderRadius: 8, padding: '8px 12px',
-          display: 'flex', gap: 8, fontSize: 11,
-          pointerEvents: 'all',
-        }}>
-          {cats.map(cat => (
-            <button
-              key={cat}
-              onClick={() => toggleCat(cat)}
-              style={{
-                background: 'none', border: 'none', cursor: 'pointer', padding: '2px 6px',
-                borderRadius: 4,
-                color: hiddenCats.has(cat) ? '#8c8c97' : (CAT_COLOR[cat] ?? '#8c8c97'),
-                fontSize: 11, fontWeight: hiddenCats.has(cat) ? 400 : 600,
-                textDecoration: hiddenCats.has(cat) ? 'line-through' : 'none',
-              }}
-            >
-              {CAT_EMOJI[cat]} {CAT_LABEL[cat]}
-              <span style={{ color: '#8c8c97', marginLeft: 4 }}>
-                {data.stats.by_category[cat] ?? 0}
-              </span>
-            </button>
-          ))}
+      {/* Filters, search and actions */}
+      <div className="graph-overlay graph-overlay--top">
+        {categoryFilters}
+        <div className="graph-tools">
+          {searchBox}
+          {actions}
         </div>
       </div>
 
-      {/* Top-right overlay — search + action buttons */}
-      <div style={{
-        position: 'absolute', top: 14, right: sideMode ? 340 : 14,
-        display: 'flex', gap: 6, alignItems: 'center',
-        pointerEvents: 'all',
-        transition: 'right .2s',
-      }}>
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Cerca nodo…"
-          style={{
-            background: '#1a1a1ecc', backdropFilter: 'blur(8px)',
-            border: '1px solid #2e2e36', borderRadius: 6,
-            color: '#ececf1', fontSize: 12, padding: '6px 10px', outline: 'none', width: 160,
-          }}
-        />
-        <button onClick={load} style={topBtnStyle} title="Ricarica">↺</button>
-        <button onClick={() => setSideMode(m => m === 'ingest' ? null : 'ingest')} style={{ ...topBtnStyle, ...(sideMode === 'ingest' && { borderColor: '#338ced' }) }}>Aggiungi</button>
-        <button onClick={() => setSideMode(m => m === 'query' ? null : 'query')} style={{ ...topBtnStyle, ...(sideMode === 'query' && { borderColor: '#338ced' }) }}>Chiedi</button>
-        <button onClick={() => setSideMode(m => m === 'log' ? null : 'log')} style={{ ...topBtnStyle, ...(sideMode === 'log' && { borderColor: '#338ced' }) }}>Registro</button>
-      </div>
+      {/* Numbers */}
+      <ul className="graph-overlay graph-overlay--bottom graph-stats graph-glass">
+        <li><b>{data.stats.total_pages}</b> pagine</li>
+        <li><b>{data.stats.total_links}</b> link</li>
+        {search.trim() && <li><b>{highlighted.size}</b> trovate</li>}
+      </ul>
 
-      {/* Right sidebar panel */}
+      {/* Side panel */}
       {sideMode && (
-        <div style={{
-          position: 'absolute', top: 0, right: 0, bottom: 0, width: 320,
-          background: '#1a1a1ef2', backdropFilter: 'blur(12px)',
-          borderLeft: '1px solid #2e2e36',
-          overflowY: 'auto', padding: 14,
-          display: 'flex', flexDirection: 'column', gap: 0,
-        }}>
-          {sideMode === 'detail' && selectedNode && (
-            <NodeDetail node={selectedNode} onClose={() => { setSideMode(null); setSelectedNode(null); selectedNodeRef.current = null }} />
-          )}
-          {sideMode === 'ingest' && (
-            <>
-              <button onClick={() => setSideMode(null)} style={{ ...closeBtnStyle, alignSelf: 'flex-end', marginBottom: 6 }}>✕</button>
-              <IngestPanel onDone={() => { setSideMode(null); load() }} />
-            </>
-          )}
-          {sideMode === 'query' && (
-            <>
-              <button onClick={() => setSideMode(null)} style={{ ...closeBtnStyle, alignSelf: 'flex-end', marginBottom: 6 }}>✕</button>
-              <QueryPanel />
-            </>
-          )}
-          {sideMode === 'log' && (
-            <>
-              <button onClick={() => setSideMode(null)} style={{ ...closeBtnStyle, alignSelf: 'flex-end', marginBottom: 6 }}>✕</button>
-              <LogPanel />
-            </>
-          )}
-        </div>
+        <aside className="graph-side" aria-label={sideTitle ?? undefined}>
+          <div className="graph-side-head">
+            <h3 className="graph-side-title">{sideTitle}</h3>
+            {closeButton}
+          </div>
+          {sideBody}
+        </aside>
       )}
 
-      {/* Empty state */}
-      {!loading && data.nodes.length === 0 && (
-        <div style={{
-          position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-          textAlign: 'center', color: '#8c8c97', pointerEvents: 'none',
-        }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>⬡</div>
-          <div style={{ fontSize: 14, color: '#8c8c97' }}>La wiki è vuota.</div>
-          <div style={{ fontSize: 12, marginTop: 6 }}>Aggiungi un documento con il pulsante in alto a destra.</div>
-        </div>
-      )}
+      {isEmpty && <div className="graph-empty">{emptyState}</div>}
     </div>
   )
-}
-
-const topBtnStyle: React.CSSProperties = {
-  background: '#1a1a1ecc',
-  backdropFilter: 'blur(8px)',
-  border: '1px solid #2e2e36',
-  borderRadius: 6,
-  color: '#a9a9b4',
-  fontSize: 13,
-  padding: '5px 9px',
-  cursor: 'pointer',
 }
