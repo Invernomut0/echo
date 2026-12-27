@@ -166,6 +166,8 @@ class CognitivePipeline:
         from echo.mcp import mcp_manager
         from echo.evolution.engine import evolution
         from echo.evolution.tools import register_evolution_tools
+        from echo.gallery import store as _gallery_store  # noqa: F401 — creates its table
+        from echo.gallery.tools import register_gallery_tools
         from echo.memory.reindex import restore_vector_index
         from echo.motivation.adaptive_drives import adaptive_drives
         from echo.self_model.metacognition import metacognitive_model
@@ -194,6 +196,7 @@ class CognitivePipeline:
         register_cron_tools(mcp_manager, self.cron)
         register_self_model_tools(mcp_manager, self.identity_graph)
         register_calibration_tools(mcp_manager)
+        register_gallery_tools(mcp_manager)
         await harness.startup()
         register_evolution_tools(mcp_manager)
         await evolution.startup(self)

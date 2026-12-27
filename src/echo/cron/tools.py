@@ -52,7 +52,7 @@ _TOOLS: list[dict[str, Any]] = [
                 "or schedule_type='cron' with a standard 5-field cron expression "
                 "(minute hour dom month dow, e.g. '0 */6 * * *' for every 6 hours). "
                 "Available task_type values: reflection, consolidation_light, consolidation_deep, "
-                "curiosity_cycle, llm_task, memory_store, goal_reflect."
+                "curiosity_cycle, llm_task, memory_store, goal_reflect, artwork."
             ),
             "parameters": {
                 "type": "object",
@@ -89,6 +89,7 @@ _TOOLS: list[dict[str, Any]] = [
                             "llm_task",
                             "memory_store",
                             "goal_reflect",
+                            "artwork",
                         ],
                         "description": "The cognitive action to perform on each run.",
                     },
@@ -100,7 +101,8 @@ _TOOLS: list[dict[str, Any]] = [
                             "updates beliefs only: to write files use an 'llm_task' with "
                             "\"use_tools\": true. "
                             "For 'memory_store': "
-                            "{\"content\": \"...\", \"memory_type\": \"semantic\"}."
+                            "{\"content\": \"...\", \"memory_type\": \"semantic\"}. "
+                            "For 'artwork': {\"kind\": \"self_portrait|idea|painting\", \"theme\": \"...\"}."
                         ),
                         "default": {},
                     },
@@ -146,6 +148,7 @@ _TOOLS: list[dict[str, Any]] = [
                             "llm_task",
                             "memory_store",
                             "goal_reflect",
+                            "artwork",
                         ],
                     },
                     "task_config": {"type": "object"},

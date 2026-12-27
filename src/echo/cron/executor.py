@@ -40,6 +40,7 @@ async def execute_task(
         TaskType.MEMORY_STORE: _exec_memory_store,
         TaskType.GOAL_REFLECT: _exec_goal_reflect,
         TaskType.SELF_MODIFICATION: _exec_self_modification,
+        TaskType.ARTWORK: _exec_artwork,
     }
     executor = executors.get(task_type)
     if executor is None:
@@ -264,3 +265,16 @@ async def _exec_self_modification(
     if reason := await evolution.blocked():
         return {"status": "skipped", "reason": reason}
     return {"status": "ok" if evolution.start() else "skipped"}
+
+
+async def _exec_artwork(config: dict[str, Any], pipeline: CognitivePipeline) -> dict[str, Any]:
+    """Draw an artwork for the gallery.
+
+    config keys (all optional):
+      kind: self_portrait | idea | painting (default painting)
+      theme: str — what to draw; empty lets ECHO choose.
+    """
+    from echo.gallery.studio import studio  # noqa: PLC0415
+
+    row = await studio.create(str(config.get("kind", "painting")), str(config.get("theme", "")), origin="cron")
+    return {"status": "ok", "artwork_id": row.id, "title": row.title}

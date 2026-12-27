@@ -136,6 +136,14 @@ async def list_task_types() -> dict[str, Any]:
                 ),
                 "config_example": {"max_goals": 3},
             },
+            {
+                "type": TaskType.ARTWORK,
+                "description": (
+                    "Draw an artwork for the gallery: a self-portrait, the image of an idea"
+                    " or a free painting. Leave the theme empty to let ECHO choose."
+                ),
+                "config_example": {"kind": "self_portrait", "theme": ""},
+            },
         ],
         "schedule_types": [
             {

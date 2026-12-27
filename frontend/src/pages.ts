@@ -1,6 +1,6 @@
 import {
   Activity, BookMarked, BookOpen, CalendarClock, Compass, Database, Dna, FileText, Gauge, LayoutDashboard, MessageSquare,
-  Moon, Network, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target,
+  Moon, Network, Palette, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -54,6 +54,7 @@ export const GROUPS: { label: string | null; pages: Page[] }[] = [
     pages: [
       { id: 'personality', label: 'Personalità', about: 'Il file in cui ECHO descrive sé stesso', icon: FileText },
       { id: 'growth', label: 'Crescita', about: 'Appunti sul proprio sviluppo', icon: Sprout },
+      { id: 'gallery', label: 'Galleria', about: 'Autoritratti, idee e dipinti di ECHO', icon: Palette },
     ],
   },
   {

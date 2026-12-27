@@ -26,6 +26,7 @@ const TYPES: Record<string, { label: string; color: string }> = {
   llm_task:            { label: 'Compito al modello', color: '#d28e05' },
   memory_store:        { label: 'Salva un ricordo', color: '#e24d8b' },
   goal_reflect:        { label: 'Revisione degli obiettivi', color: '#e76624' },
+  artwork:             { label: 'Opera per la galleria', color: '#9887ef' },
 }
 const typeOf = (t: string) => TYPES[t] ?? { label: t.replace(/_/g, ' '), color: '#a9a9b4' }
 

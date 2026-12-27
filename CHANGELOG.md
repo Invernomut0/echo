@@ -7,6 +7,14 @@ Format: [version] — date, grouped by category.
 
 ## [Unreleased]
 
+### Added
+
+- **Galleria.** ECHO draws self-portraits, images of ideas and free paintings, each kept with its
+  own title and explanation, the theme, its mood while drawing and the model. It draws in SVG with
+  the chat model, so no image model is needed. Start one from the studio on the page, ask in chat
+  (`echo__gallery_draw`), or schedule it (task type `artwork`). Drawings are cleaned before they
+  are kept and shown only as images. See [module 21](docs/modules/21-gallery.md).
+
 ### Changed
 
 - Every page now looks and works like the chat and the overview: the same cards, KPIs, meters,

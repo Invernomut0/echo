@@ -37,6 +37,7 @@ class TaskType:
     MEMORY_STORE = "memory_store"
     GOAL_REFLECT = "goal_reflect"
     SELF_MODIFICATION = "self_modification"   # calls SelfModificationEngine directly
+    ARTWORK = "artwork"   # draws an artwork for the gallery
 
     ALL: list[str] = [
         REFLECTION,
@@ -47,6 +48,7 @@ class TaskType:
         MEMORY_STORE,
         GOAL_REFLECT,
         SELF_MODIFICATION,
+        ARTWORK,
     ]
 
 

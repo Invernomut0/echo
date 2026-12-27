@@ -1369,3 +1369,50 @@ export async function fetchCronRuns(taskId: string, limit = 20): Promise<CronRun
   if (!r.ok) throw new Error(`cron runs: ${r.status}`)
   return r.json()
 }
+
+// ── Gallery ────────────────────────────────────────────────────────────────
+export type ArtworkKind = 'self_portrait' | 'idea' | 'painting'
+
+export interface Artwork {
+  id: string
+  created_at: string
+  title: string
+  explanation: string
+  kind: ArtworkKind
+  /** Cleaned by the server; shown only inside <img>, where it cannot run anything. */
+  svg: string
+  theme: string
+  origin: 'chat' | 'studio' | 'cron'
+  mood: string
+  model: string
+}
+
+export interface GalleryState {
+  items: Artwork[]
+  total: number
+  running: { kind: ArtworkKind; theme: string } | null
+  error: string | null
+}
+
+export async function fetchGallery(kind?: ArtworkKind): Promise<GalleryState> {
+  const r = await apiFetch(`${BASE}/gallery${kind ? `?kind=${kind}` : ''}`)
+  if (!r.ok) throw new Error(`gallery: ${r.status}`)
+  return r.json()
+}
+
+export async function createArtwork(kind: ArtworkKind, theme: string): Promise<void> {
+  const r = await apiFetch(`${BASE}/gallery/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, theme }),
+  })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({ detail: r.statusText }))
+    throw new Error(body.detail ?? `gallery create: ${r.status}`)
+  }
+}
+
+export async function deleteArtwork(id: string): Promise<void> {
+  const r = await apiFetch(`${BASE}/gallery/${id}`, { method: 'DELETE' })
+  if (!r.ok) throw new Error(`gallery delete: ${r.status}`)
+}

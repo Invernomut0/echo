@@ -202,6 +202,22 @@ Brings back an earlier version of the values.
 
 ---
 
+### Gallery
+
+#### `GET /api/gallery`
+Query `limit` (1–200, default 60) and `kind` (`self_portrait`, `idea`, `painting`). Returns
+`items` (newest first, each with `title`, `explanation`, `kind`, cleaned `svg`, `theme`,
+`origin`, `mood`, `model`), `total`, and the studio's `running` and `error`.
+
+#### `POST /api/gallery/create`
+Body `{"kind": "self_portrait", "theme": ""}`. Draws in the background. `202`, or `409` while
+ECHO is already drawing.
+
+#### `DELETE /api/gallery/{id}`
+Removes an artwork. `404` if unknown.
+
+---
+
 ### Pipeline
 
 #### `GET /api/pipeline/trace`

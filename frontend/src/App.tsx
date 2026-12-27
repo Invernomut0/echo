@@ -20,6 +20,7 @@ const Dashboard = lazy(() => import('./components/Dashboard'))
 const Evolution = lazy(() => import('./components/Evolution'))
 const CuriosityPanel = lazy(() => import('./components/CuriosityPanel'))
 const EchoMdPanel = lazy(() => import('./components/EchoMdPanel'))
+const GalleryPanel = lazy(() => import('./components/GalleryPanel'))
 const Facts = lazy(() => import('./components/Facts'))
 const GoalsPanel = lazy(() => import('./components/GoalsPanel'))
 const HeartbeatPanel = lazy(() => import('./components/HeartbeatPanel'))
@@ -67,6 +68,7 @@ function renderPage(id: string) {
     case 'heartbeat': return <HeartbeatPanel active />
     case 'personality': return <EchoMdPanel />
     case 'growth': return <SelfGrowthPanel />
+    case 'gallery': return <GalleryPanel />
     default: return null
   }
 }
