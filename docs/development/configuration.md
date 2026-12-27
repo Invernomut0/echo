@@ -63,7 +63,12 @@ See [Performance](performance.md) for what each one costs.
 | `API_HOST` | `127.0.0.1` | Address used by `python -m echo` |
 | `API_TOKEN` | empty | Required for access from other devices. The web interface asks for it once |
 | `ECHO_LAN=1` | off | Read by `start.sh`: serves the local network, and refuses to start without `API_TOKEN` |
-| `SELF_MODIFICATION_ENABLED` | `false` | ECHO may change its code: own branch, tests must pass, draft pull request. Only from `.env` |
+| `EVOLUTION_ENABLED` | `false` | ECHO tries changes to its own parameters and keeps those that help. Only from `.env` |
+| `SELF_MODIFICATION_ENABLED` | `false` | It may change its code too, without asking. Only from `.env`. See [Evolution](../modules/20-evolution.md) |
+| `EVOLUTION_PUSH` | `true` | Publish the changes it promotes to its code |
+| `EVOLUTION_MAX_TRIALS_PER_DAY` | `4` | Each is from 40 to 160 messages, not counted in the background budget |
+| `EVOLUTION_IDLE_MINUTES` | `15` | Quiet time before a trial starts |
+| `EVOLUTION_CODE_MODEL` | empty | Another model of the same provider for writing code |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | empty | Empty lets anyone who finds the bot use it |
 
 External tools are listed in `data/mcp.json`.

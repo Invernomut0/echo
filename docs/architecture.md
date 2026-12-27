@@ -88,6 +88,7 @@ Background loops (always running):
   • DecayScheduler          — gentle memory decay (every 1 hour, days-based)
   • CuriosityEngine         — idle-time autonomous web research
   • InitiativeEngine        — proactive insights, questions, goal milestones
+  • Evolution               — trials on itself, promotion, rollback (see modules/20)
   • StimulusNudge           — injection of findings (p = 0.2 + 0.3·arousal)
   • AssociativeMemory       — cross-pollination + temporal clustering (REM)
   • MetacognitiveReview     — deep self-model update (REM)
@@ -267,6 +268,8 @@ Then sends all deliberations + memories + wiki context for synthesis.
 | Memory associations | SQLite | `memory_associations` |
 | Cognitive model | SQLite | `cognitive_model` |
 | Goals | SQLite | `goals` + `goal_actions` |
+| Trials, parameters, values | SQLite | `evolution_*` |
+| Timers and counters | SQLite | `runtime_state` |
 | Initiative log | SQLite | `initiative_log` |
 | Interest profile | SQLite | `interest_profile` |
 
@@ -306,7 +309,7 @@ ECHO continuously evaluates and improves itself:
     → Competence Map update per domain
 
 [Every 200 Interactions (if stagnant)]
-    → SHAKE-UP: boost curiosity, create self-improvement goals
+    → SHAKE-UP: boost curiosity, ask for an unfamiliar goal
 
 [Light Consolidation — every 5 min]
     → Proactive Initiative: insights, questions, goal milestones → Telegram

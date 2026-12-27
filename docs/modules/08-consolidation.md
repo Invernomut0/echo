@@ -71,15 +71,10 @@ The 15 most salient episodic memories are selected as "dream material."
 The DreamPhase runs these three processes concurrently via `asyncio.gather()`:
 
 #### 1. WeightEvolution
-
-Analyzes memory salience distribution and adjusts agent weights using heuristic rules:
-
-```python
-# If curiosity-tagged memories dominate → slightly boost explorer
-# If analytical patterns dominate → slightly boost analyst
-```
-
-Deltas are small (`±0.02`) and applied via `meta_tracker.update_agent_weight()`.
+Moves the weights of the specialist agents according to what happened in the turns each one took
+part in: failed or voted-down answers against, voted-up ones in favour. An agent needs three judged
+turns; until then its weight does not move. The variant is sampled at the cognitive temperature, so
+an aroused ECHO explores more. No LLM calls.
 
 #### 2. CreativeSynthesis
 

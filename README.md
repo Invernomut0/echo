@@ -3,9 +3,10 @@
 ECHO is an assistant that keeps its memory between sessions and changes with use. Every
 conversation is stored, scored and reflected upon; what comes out of it shifts its drives,
 its beliefs about itself and the weight of its agents. When idle it researches topics on its
-own and consolidates what it has learned.
+own and consolidates what it has learned. If you let it, it also improves itself: it finds a weak
+point, tries a change on a copy, keeps it if the answers get better, and can take it back.
 
-**Version:** 0.7.0
+**Version:** 0.8.0
 
 ## Quick start
 
@@ -28,13 +29,14 @@ Copilot, or a local model through LM Studio, Ollama or Unsloth. You can switch f
 
 **Embeddings** let ECHO search its memories by meaning. Install [Ollama](https://ollama.com)
 and run `ollama pull nomic-embed-text`, or use LM Studio, or set `HF_TOKEN`. Without any of
-them ECHO works, but only recalls identity facts.
+them ECHO searches by words, which finds much less.
 
 ## How a message is handled
 
 1. **Recall.** The facts MemKernel holds about the message and the closest wiki pages are loaded.
    Without MemKernel, similar memories and linked ones.
-2. **Workspace.** They compete for seven slots with learning hints and curiosity findings.
+2. **Workspace.** They compete for seven slots with drives, the current goal, learning hints and
+   curiosity findings. The strongest reach the answer.
 3. **Answer.** Complex requests go through up to three specialist agents first
    (`AGENT_ROUTING`); the others are answered directly, in one call.
 4. **Learning.** In the background, in independent steps: store the memory, score the drives,
@@ -51,6 +53,7 @@ them ECHO works, but only recalls identity facts.
 | Agents | `agents/`, `workspace/` | six specialists and the global workspace |
 | Learning | `learning/`, `plasticity/`, `motivation/`, `reflection/` | weights, drives, personal style |
 | Idle time | `consolidation/`, `curiosity/`, `initiative/`, `cron/` | sleep cycles, research, proactive messages, scheduled tasks |
+| Evolution | `evolution/`, `self_modification/`, `scripts/echo_guard.py` | trials on itself, promotion and rollback |
 | Tools | `mcp/`, `data/mcp.json` | MCP servers and ECHO's internal tools |
 | Interface | `api/`, `frontend/` | FastAPI and React |
 
@@ -63,8 +66,21 @@ Details are in [docs/](docs/README.md).
 - MCP servers receive only the environment variables they are configured with, never the rest
   of `.env`. The `bash` server is off by default and `filesystem` sees only `/tmp`: widen them
   from Impostazioni if you need to, knowing that ECHO also reads web pages written by others.
-- ECHO cannot change its own code unless `SELF_MODIFICATION_ENABLED=true`. Even then each
-  change is made on a separate branch, must pass the tests, and arrives as a draft pull request.
+- ECHO changes nothing in itself unless `EVOLUTION_ENABLED=true`, nor its code unless
+  `SELF_MODIFICATION_ENABLED=true` too. Then it does so **without asking**: a change that passes
+  tests and evaluation is merged into the current branch and pushed, and from then on runs with
+  your user's rights. It cannot touch the evaluation, the existing tests, the guard or the
+  permissions. Read [how it works](docs/modules/20-evolution.md) before turning it on.
+
+## Evolution
+
+```env
+EVOLUTION_ENABLED=true
+SELF_MODIFICATION_ENABLED=true
+```
+
+The page **Evoluzione** shows what ECHO is working on, every trial with its results and the button
+to go back. A version that does not start is undone by a separate process started by `start.sh`.
 
 ## Telegram
 

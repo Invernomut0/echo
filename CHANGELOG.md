@@ -5,6 +5,49 @@ Format: [version] — date, grouped by category.
 
 ---
 
+## [0.8.0] — 2026-12-27
+
+### Added
+
+- **Evolution.** ECHO finds its own weak points from errors, votes, corrections and failed checks,
+  tries a change on a copy of itself and keeps it only if the same conversations go better twice,
+  without getting worse on cases it never sees. Off by default (`EVOLUTION_ENABLED`). See
+  [module 20](docs/modules/20-evolution.md).
+- With `SELF_MODIFICATION_ENABLED` it also changes its own code **without asking**: it reads the
+  files, writes a fix and a test that shows the problem, and must pass the checks of the CI, a real
+  start and the evaluation. The change is merged and pushed.
+- Rollback: by a separate process if a version does not start (`scripts/echo_guard.py`), by
+  itself if answers get worse, or with a button. It leaves your unsaved edits alone.
+- Page "Evoluzione": agenda, trials with results and diff, parameters, values, pause.
+- A charter of values ECHO can revise, one at a time and at most once a week.
+- Tools `echo__evolution_status` and `echo__evolution_suggest`; `/api/evolution`.
+- Memories are searched by words when no embedding model answers. They used not to be found at all.
+
+### Changed
+
+- Chat: the sequence diagram shows each call as one round trip, with what was done in plain words,
+  on what and for how long, and a strip with where the time went. The side panel lists tools by name
+  and shows only what was used. New typeface, bundled with the app.
+- Goals are reached only when a check says so: a quote found in the source, an error that stopped, a
+  pass rate. Running out of attempts is no longer a success. ECHO pursues them even without new
+  messages, and drives inspire them instead of filling in five fixed texts.
+- Drives, current goal and findings reach the answer also when no agent is consulted.
+- During a conversation ECHO writes only in `notes/`, also with self-modification on: it could
+  overwrite the running code, skipping every check.
+
+### Fixed
+
+- Learning received a constant prediction error of 0.5 on turns without a prediction.
+- Weights of the agents wandered at random during REM: every variant had the same score.
+- Votes on the answers were stored but nothing learned from them.
+- Self-modification chose files by name without reading them, and saw half of them.
+- Goals abandoned by ECHO were first announced as achieved.
+- REM cycle, counters and growth statistics started over at every restart.
+- Scheduled reflections ignored their `prompt`; progress on a goal could be announced repeatedly.
+- "Sono allergica alle noci" made ECHO believe that was the user's name.
+- arXiv searches returned the latest papers on anything: only the first word was required.
+- `cognitive_model` could be missing on a new database until the second start.
+
 ## [0.7.0] — 2026-12-27
 
 ### Added

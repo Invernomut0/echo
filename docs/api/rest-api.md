@@ -180,6 +180,28 @@ Body `{"outcome": true}`, `false`, or `null` to reopen. `404` if unknown.
 
 ---
 
+### Evolution
+
+#### `GET /api/evolution`
+State of the loop, agenda, last evaluation, parameters, values and the last 100 trials.
+
+#### `POST /api/evolution/run`
+Starts a trial now. `409` if evolution is off or a trial is running.
+
+#### `POST /api/evolution/cancel`
+Interrupts the running trial.
+
+#### `POST /api/evolution/pause`
+Body: `{"paused": true}`. Survives restarts. What is already in force stays.
+
+#### `POST /api/evolution/trials/{id}/rollback`
+Takes back a promoted change. `409` with the reason if it cannot be done.
+
+#### `POST /api/evolution/charter/{version}/restore`
+Brings back an earlier version of the values.
+
+---
+
 ### Pipeline
 
 #### `GET /api/pipeline/trace`

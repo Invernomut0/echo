@@ -79,7 +79,7 @@ When competing drives both exceed 0.65, the higher-momentum drive wins and the o
 Extreme drives inject directives into the workspace (e.g., curiosity > 0.75 → "Ask follow-up questions").
 
 ### Drive → Goal Bridge
-Sustained high/low drives (5+ turns) auto-create goals via GoalStore. See [Module 16](16-adaptive-drives.md) for details.
+Sustained high/low drives (5+ turns) become impulses that shape the next goals. See [Module 16](16-adaptive-drives.md) for details.
 
 ---
 
@@ -116,5 +116,5 @@ Emotional valence and arousal are **derived** from drive patterns, not explicitl
 | `_post_interact` | `adaptive_drives.update()` → momentum + conflicts + goals |
 | `MetaStateTracker` | Receives drive deltas + momentum deltas |
 | `GlobalWorkspace` | Receives drive behavior directives |
-| `GoalStore` | Receives auto-goals from drive-to-goal bridge |
+| Goal cycle | Reads the impulses left by insistent drives |
 | `PlasticityAdapter` | Uses drives to compute agent weight adjustments |

@@ -33,6 +33,8 @@ patterns. *open* questions are compared in pairs by the model itself, blind and 
 
 The variants use ECHO's own memory: MemKernel needs time to read each exchange.
 
+ECHO runs the checked cases on itself to judge its own changes: see [Evolution](../modules/20-evolution.md).
+
 ## Calibration
 
 The page **Calibrazione** asks another question: does ECHO know what it can do? In each session it

@@ -42,20 +42,10 @@ When drives reach extreme values, behavior directives are injected into the work
 | competence | < 0.25 | "Acknowledge limitations. Seek to learn." |
 
 ### 4. Drive-to-Goal Bridge
-When a drive stays above 0.75 for 5+ consecutive turns:
-- Auto-creates a goal via `GoalStore`
-- Priority scales with drive value
-- 50-turn cooldown between auto-goals for same drive
-- Also triggers for low coherence/competence/stability (below 0.25)
-
-Goal templates per drive:
-| Drive | Auto-Goal Title |
-|-------|----------------|
-| curiosity | "Explore emerging topic of interest" |
-| coherence (low) | "Resolve internal belief contradictions" |
-| stability (low) | "Consolidate identity and communication patterns" |
-| competence (low) | "Improve capability in weak domain" |
-| compression (high) | "Synthesise accumulated knowledge" |
+A drive above 0.75 for 5 consecutive turns, or below 0.25 for coherence, competence and stability,
+becomes an *impulse*. The goal cycle of the [curiosity engine](11-curiosity.md) reads it and decides
+what to pursue, with a way to check the result (see [Evolution](20-evolution.md#goals)). The same
+drive speaks again after 50 turns.
 
 ---
 
@@ -64,5 +54,5 @@ Goal templates per drive:
 | Component | Interaction |
 |-----------|-------------|
 | `_post_interact` | Called after drive scoring; momentum deltas applied to MetaState |
-| `GlobalWorkspace` | Behavior directives injected for next interaction |
-| `GoalStore` | Auto-goals created when thresholds met |
+| `GlobalWorkspace` | Behavior directives injected at the start of each turn |
+| `evolution.store` | Impulses recorded when thresholds are met |

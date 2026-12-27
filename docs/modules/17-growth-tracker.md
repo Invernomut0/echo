@@ -42,7 +42,7 @@ growth_score = (
 **Shake-up actions:**
 1. Boost curiosity drive by +0.2
 2. Reduce stability by −0.1 (encourage exploration)
-3. Create self-improvement goal: "Break out of learning stagnation"
+3. Ask the goal cycle for something unfamiliar
 4. Store shake-up event as semantic memory
 5. Reset stagnation counter
 

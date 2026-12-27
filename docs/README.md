@@ -33,6 +33,7 @@
 | 17 | Growth Tracker | [modules/17-growth-tracker.md](modules/17-growth-tracker.md) |
 | 18 | Deep Associative Memory | [modules/18-associative-memory.md](modules/18-associative-memory.md) |
 | 19 | Metacognitive Awareness | [modules/19-metacognition.md](modules/19-metacognition.md) |
+| 20 | Evolution (trials, promotion, rollback, goals) | [modules/20-evolution.md](modules/20-evolution.md) |
 
 ### API Reference
 - [REST API](api/rest-api.md) — all HTTP endpoints with request/response schemas
