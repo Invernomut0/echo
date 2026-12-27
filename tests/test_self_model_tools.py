@@ -51,12 +51,12 @@ class TestToolDefinition:
 class TestListBeliefs:
     @pytest.mark.asyncio
     async def test_returns_more_than_the_prompt_shows(self, list_beliefs) -> None:  # type: ignore[no-untyped-def]
-        from echo.agents.orchestrator import _MAX_BELIEFS_IN_PROMPT
+        from echo.core.config import settings
 
         result = json.loads(await list_beliefs({}))
         assert result["ok"] is True
         assert result["total_in_graph"] == 33
-        assert result["returned"] > _MAX_BELIEFS_IN_PROMPT
+        assert result["returned"] > settings.beliefs_in_prompt
 
     @pytest.mark.asyncio
     async def test_sorted_by_confidence(self, list_beliefs) -> None:  # type: ignore[no-untyped-def]

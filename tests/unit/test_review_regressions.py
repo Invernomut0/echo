@@ -169,69 +169,6 @@ def test_multi_word_routing_signals_match(query, expected_role):
 
 
 # ---------------------------------------------------------------------------
-# Self-modification — the path safety gate
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "candidate",
-    [
-        ".env",
-        "./.env",
-        "src/echo/self_modification/engine.py",
-        "src/echo/self_modification/./engine.py",
-        "data/sqlite/echo.db",
-        "data/sqlite/./echo.db",
-        "../outside.py",
-        "../../etc/hosts",
-    ],
-)
-def test_self_modification_rejects_protected_paths(candidate):
-    """Resolve first, then match: the raw string let "./" and ".." bypass the gate."""
-    from echo.self_modification.engine import _FORBIDDEN, _repo_root
-
-    root = _repo_root().resolve()
-    try:
-        abs_path = (root / candidate).resolve()
-        rel_str = abs_path.relative_to(root).as_posix()
-    except ValueError:
-        return  # outside the repo — rejected by the containment check
-    blocked = any(rel_str == f or rel_str.startswith(f + "/") for f in _FORBIDDEN)
-    assert blocked, f"{candidate!r} resolved to {rel_str!r} and was not blocked"
-
-
-def test_self_modification_allows_ordinary_source_file():
-    """The gate must not block a legitimate target."""
-    from echo.self_modification.engine import _FORBIDDEN, _repo_root
-
-    root = _repo_root().resolve()
-    rel_str = (
-        (root / "src/echo/core/types.py").resolve().relative_to(root).as_posix()
-    )
-    assert not any(rel_str == f or rel_str.startswith(f + "/") for f in _FORBIDDEN)
-
-
-def test_self_modification_cooldown_is_armed_at_construction():
-    """A 0.0 sentinel against monotonic() meant "cooldown already expired"."""
-    import time
-
-    from echo.self_modification.engine import _COOLDOWN_S, SelfModificationEngine
-
-    engine = SelfModificationEngine()
-    assert time.monotonic() - engine._last_modified < _COOLDOWN_S
-
-
-def test_self_modification_reset_cooldown_expires_it():
-    import time
-
-    from echo.self_modification.engine import _COOLDOWN_S, SelfModificationEngine
-
-    engine = SelfModificationEngine()
-    engine.reset_cooldown()
-    assert time.monotonic() - engine._last_modified >= _COOLDOWN_S
-
-
-# ---------------------------------------------------------------------------
 # Cron — two task types imported names that do not exist
 # ---------------------------------------------------------------------------
 

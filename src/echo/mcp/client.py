@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from echo.core.config import settings
 from echo.core.subprocess_env import child_env
 
 logger = logging.getLogger(__name__)
@@ -190,10 +189,6 @@ class _ServerConnection:
             from mcp.client.stdio import StdioServerParameters, stdio_client  # type: ignore[import-untyped]
 
             merged_env = child_env(self.cfg.env)
-            if self.cfg.name == "echo-workspace":
-                merged_env["ECHO_SELF_MODIFICATION_ENABLED"] = str(
-                    settings.self_modification_enabled
-                ).lower()
             # Ensure common package-manager paths (npx, uvx, etc.) are reachable
             # even when the server is launched without the full interactive-shell PATH.
             _extra = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin"

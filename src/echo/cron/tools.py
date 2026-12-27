@@ -96,7 +96,9 @@ _TOOLS: list[dict[str, Any]] = [
                         "type": "object",
                         "description": (
                             "Optional configuration dict for the task executor. "
-                            "For 'llm_task': {\"prompt\": \"...\"}. "
+                            "For 'llm_task' and 'reflection': {\"prompt\": \"...\"}. A reflection "
+                            "updates beliefs only: to write files use an 'llm_task' with "
+                            "\"use_tools\": true. "
                             "For 'memory_store': "
                             "{\"content\": \"...\", \"memory_type\": \"semantic\"}."
                         ),

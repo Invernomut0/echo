@@ -54,7 +54,6 @@ class LearningEngine:
         self.evaluation: SelfEvaluationEngine = self_evaluation
         self.growth: GrowthTracker = growth_tracker
         self._n: int = 0
-        self._last_prediction_error: float = 0.5  # updated by pipeline
         self._last_save_time: float = 0.0
 
     # ------------------------------------------------------------------
@@ -66,6 +65,7 @@ class LearningEngine:
         await self.personalization.load()
         await self.meta.startup()
         await self.evaluation.startup()
+        await self.growth.startup()
         logger.info(
             "LearningEngine ready — personalization n=%d  verbosity=%.3f  depth=%.3f  meta_α=%.4f",
             self.personalization._n,
@@ -89,6 +89,7 @@ class LearningEngine:
         emotional_valence: float,
         identity_drift: float,
         memory_count: int,
+        prediction_error: float | None = None,
     ) -> PredictionPriors:
         """Update personalization + predictor from a completed interaction.
 
@@ -104,31 +105,34 @@ class LearningEngine:
             emotional_valence: current emotional valence [-1, 1].
             identity_drift:    cosine distance between previous/current agent weights [0, 1].
             memory_count:      total memories retrieved this turn (episodic + semantic).
+            prediction_error:  how far the answer was from ECHO's forecast, None on the
+                               turns where no forecast was made. Never a placeholder: a
+                               constant 0.5 here once was all ECHO ever learned from.
         """
         # Engagement proxy: longer user turns → higher presumed engagement.
         user_engagement = min(1.0, len(user_input) / 200)
 
-        # META-LEARNING: classify interaction and compute prediction error
+        # META-LEARNING: classify interaction
         from echo.learning.meta_learning import MetaLearningEngine  # noqa: PLC0415
         interaction_type = MetaLearningEngine.classify_interaction(user_input, response)
-        prediction_error = getattr(self, '_last_prediction_error', 0.5)
 
         # META-LEARNING: observe and get adaptive alpha
-        await self.meta.observe(
-            prediction_error=prediction_error,
-            interaction_type=interaction_type,
-            user_engagement=user_engagement,
-            response_length=len(response),
-            novelty_score=novelty_score,
-            curiosity=curiosity,
-            coherence=coherence,
-            emotional_valence=emotional_valence,
-            drive_scores={
-                "curiosity": curiosity,
-                "coherence": coherence,
-                "novelty": novelty_score,
-            },
-        )
+        if prediction_error is not None:
+            await self.meta.observe(
+                prediction_error=prediction_error,
+                interaction_type=interaction_type,
+                user_engagement=user_engagement,
+                response_length=len(response),
+                novelty_score=novelty_score,
+                curiosity=curiosity,
+                coherence=coherence,
+                emotional_valence=emotional_valence,
+                drive_scores={
+                    "curiosity": curiosity,
+                    "coherence": coherence,
+                    "novelty": novelty_score,
+                },
+            )
 
         # Use adaptive alpha from meta-learning instead of static 0.08
         self.personalization.update(
@@ -171,6 +175,8 @@ class LearningEngine:
             },
             response_length=len(response),
         )
+
+        await self.growth.persist()
 
         # Trigger shake-up if stagnation detected
         if growth_metrics.shake_up_needed:

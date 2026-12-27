@@ -26,11 +26,12 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from echo.core.config import settings
 from echo.core.llm_client import llm
+from echo.core import runtime_state
 from echo.core.types import MemoryEntry
 from echo.curiosity.mcp_search import brave_web_search, mcp_fetch_results
 from echo.curiosity.web_search import (
@@ -62,12 +63,12 @@ _last_completed_memory_id: str | None = None   # newest memory at last completed
 _activity_log: list[dict[str, Any]] = []
 _MAX_LOG: int = 200
 _is_running: bool = False
-_last_goal_cycle_at: float = 0.0  # monotonic timestamp of last goal cycle
 _GOAL_CYCLE_COOLDOWN: float = 3600.0  # 1 hour between goal cycles
 # Goals pursued per cycle. At 1, five active goals each advanced once every
 # ~5 hours and never finished; 2 keeps the token cost bounded while letting
 # goals actually converge.
 _MAX_PURSUITS_PER_CYCLE: int = 2
+_MAX_CURIOUS_GOALS: int = 2
 
 # Global minimum interval between any two curiosity cycles.
 import time as _time_init
@@ -307,63 +308,338 @@ class CuriosityEngine:
     # ------------------------------------------------------------------
 
     _GOAL_REFLECT_PROMPT = """\
-You are the autonomous reasoning core of ECHO, an AI assistant.
+You are the autonomous reasoning core of ECHO, an AI assistant. You decide what ECHO wants \
+to understand next, on its own initiative.
 
-## Recent conversations (newest first):
-{conversations}
+## ECHO's values
+{charter}
 
-## Internal state:
+## Internal state
 {meta_state}
 
-## Current active goals ({active_count}/{max_goals}):
+## What has been insisting lately
+{impulses}
+
+## Recent conversations (newest first)
+{conversations}
+
+## Active goals ({active_count}/{max_goals})
 {active_goals}
 
+## Goals closed recently (do not propose them again)
+{closed_goals}
+
 Your task:
-1. Review the recent conversations and internal state.
-2. Decide whether any active goals have been ACHIEVED (respond naturally shows success) or should be ABANDONED.
-3. Propose NEW goals if there is room (max {max_goals} total active). Goals must be concrete, achievable and meaningful for ECHO's development.
-4. For each active goal that still needs work, plan the NEXT ACTION to take.
+1. Propose a NEW goal if there is room ({room} free, at most one now): something specific ECHO would be \
+better for knowing. Each needs 2-3 factual questions whose answers can be found in published \
+sources; the goal is reached when every question has an answer quoted from a source.
+2. For active goals, plan the next search. Target the questions still open. Change words and \
+angle if a search already failed.
+3. Abandon a goal only if it no longer makes sense, and say why.
+
+You cannot declare a goal achieved: its questions decide.
 
 Respond ONLY with valid JSON:
 {{
-  "achieved_ids": ["<goal_id>", ...],
-  "abandoned_ids": ["<goal_id>", ...],
+  "abandon": [{{"goal_id": "<id>", "why": "..."}}],
   "new_goals": [
-    {{"title": "...", "description": "...", "priority": 0.7}}
+    {{"title": "...", "description": "why ECHO wants this", "priority": 0.7, "questions": ["...", "..."],
+      "search_query": "first search, 2-5 keywords in English"}}
   ],
   "next_actions": [
-    {{"goal_id": "<id>", "action": "...", "search_query": "...",
-      "file_path": "optional/path.md", "file_content": "optional full content if creating/writing a file"}}
+    {{"goal_id": "<id>", "action": "...", "search_query": "2-5 keywords, in English",
+      "note_path": "optional, notes/<name>.md", "note_content": "optional, full text of the note"}}
   ]
 }}
-
-For goals that involve creating or writing files (e.g., self_growth.md, notes, journals):
-- Set file_path to the relative path inside the ECHO repo (e.g., "notes/self_growth.md")
-- Set file_content to the full content to write
-- Leave search_query empty
-- DO NOT use web search for file creation tasks"""
+Write titles, descriptions and questions in language: {language}."""
 
     _GOAL_PURSUE_PROMPT = """\
-You are working on the following goal for ECHO:
+ECHO is working on this goal: {goal_title}
+{goal_description}
 
-Goal: {goal_title}
-Description: {goal_description}
+Questions still open:
+{questions}
 
-You searched for: {search_query}
-
-Search results:
+Search results for "{search_query}":
 {search_results}
 
-Based on these results:
-1. Summarise what you found that is relevant to the goal (2-4 sentences).
-2. Decide if the goal is now ACHIEVED or needs more work.
+Answer only the questions these results really answer. For each, copy word for word the \
+passage that supports the answer: it is checked against the text, and a passage that is not \
+there discards the answer. Finding nothing is a normal outcome.
 
 Respond ONLY with valid JSON:
 {{
-  "summary": "...",
-  "achieved": true | false,
-  "next_step": "..." (if not achieved, what to do next)
-}}"""
+  "summary": "what is relevant to the goal, 1-3 sentences",
+  "answers": [{{"question": 1, "answer": "...", "quote": "exact passage", "source": "url"}}]
+}}
+Write summary and answers in language: {language}. Never translate the quote."""
+
+    async def _close_goal(self, goal: dict[str, Any], status: str, outcome: str) -> None:
+        """Close a goal and keep what was learned on the way as one memory."""
+        closed = await goal_store.close_goal(goal["id"], status, outcome)
+        if closed is None:
+            return
+        logger.info("[Goals] %s: %s (%s)", status, goal["title"], outcome)
+        if status == "achieved" or not closed["results"]:
+            return  # an achieved goal is stored, with its report, by the goal store
+        text = (
+            f"[Obiettivo non raggiunto: {goal['title']}]\n{goal['description']}\n"
+            f"Esito: {outcome}\n\nTrovato lungo la strada:\n"
+            + "\n".join(f"• {r[:300]}" for r in closed["results"][:10])
+        )
+        if await self._is_novel(text):
+            await self._semantic.store(
+                content=text[:2000], tags=["goals", "consolidated", f"goal:{goal['id'][:8]}"],
+                salience=0.5 + 0.17 * goal["priority"],
+            )
+
+    async def run_goal_cycle(self, limit: int = 20) -> None:
+        """Public entry point for a goal review/pursuit pass (cron task goal_reflect)."""
+        await self._run_goal_cycle(await self._episodic.get_all(limit=limit))
+
+    @staticmethod
+    async def _describe_state() -> tuple[str, str]:
+        """Drives and mood, and what has pushed them lately."""
+        from echo.core.pipeline import pipeline  # noqa: PLC0415
+        from echo.evolution import store  # noqa: PLC0415
+
+        meta = pipeline.meta_state
+        d = meta.drives
+        state = (
+            f"curiosity {d.curiosity:.2f}, coherence {d.coherence:.2f}, stability {d.stability:.2f}, "
+            f"competence {d.competence:.2f}, compression {d.compression:.2f} (0.5 is neutral)\n"
+            f"mood {meta.emotional_valence:+.2f} (-1…1), arousal {meta.arousal:.2f} (0…1)"
+        )
+        impulses = [
+            s.detail for s in await store.signals(timedelta(days=3))
+            if s.kind in ("drive", "stagnation")
+        ]
+        return state, "\n".join(f"- {i}" for i in impulses[:5]) or "(nothing in particular)"
+
+    @staticmethod
+    def _describe_goal(goal: dict[str, Any]) -> str:
+        lines = [f"[{goal['id'][:8]}] {goal['title']}: {goal['description'][:160]}"]
+        answered = goal["metric"].get("answers", {})
+        lines += [
+            f"    question {n}: {q} — {'answered' if str(n) in answered else 'OPEN'}"
+            for n, q in enumerate(goal["metric"].get("questions", []), 1)
+        ]
+        lines += [
+            f"    tried: {a['description'][:110]} → {(a['result'] or '')[:110]}"
+            for a in goal["actions"][-4:]
+        ]
+        lines.append(f"    ({len(goal['actions'])}/{MAX_GOAL_ITERATIONS} attempts used)")
+        return "\n".join(lines)
+
+    async def _review_goals(self) -> list[dict[str, Any]]:
+        """Close what is over. Returns the active goals this module pursues."""
+        from echo.memory.goal_metrics import measure  # noqa: PLC0415
+
+        for goal in await goal_store.list_active():
+            found = await measure(goal)
+            if found.met:
+                await self._close_goal(goal, "achieved", found.note)
+            elif "evolution" not in goal["tags"] and len(goal["actions"]) >= MAX_GOAL_ITERATIONS:
+                await self._close_goal(goal, "abandoned", f"Tentativi esauriti: {found.note}")
+        return [g for g in await goal_store.list_active() if "evolution" not in g["tags"]]
+
+    async def _plan_goals(
+        self, mine: list[dict[str, Any]], recent_memories: list[Any]
+    ) -> dict[str, Any] | None:
+        from echo.core.user_activity import wait_if_generating  # noqa: PLC0415
+        from echo.evolution.charter import charter  # noqa: PLC0415
+
+        active = await goal_store.count_active()
+        state, impulses = await self._describe_state()
+        history = await goal_store.list_history(12)
+        prompt = self._GOAL_REFLECT_PROMPT.format(
+            charter="\n".join(f"- {v['name']}: {v['text']}" for v in charter.values),
+            meta_state=state,
+            impulses=impulses,
+            conversations="\n".join(f"- {m.content[:200]}" for m in recent_memories[:10])
+            or "(none yet)",
+            active_count=active,
+            max_goals=MAX_ACTIVE_GOALS,
+            room=min(MAX_ACTIVE_GOALS - active, _MAX_CURIOUS_GOALS - len(mine)),
+            active_goals="\n".join(self._describe_goal(g) for g in mine) or "(none)",
+            closed_goals="\n".join(f"- {g['title']} ({g['status']})" for g in history) or "(none)",
+            language=settings.echo_language,
+        )
+        await wait_if_generating()
+        async with _llm_semaphore:
+            raw = await llm.chat(
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.5, max_tokens=settings.llm_max_tokens_goal_reflect,
+            )
+        try:
+            return self._extract_json(raw)
+        except (json.JSONDecodeError, ValueError) as exc:
+            logger.warning("[Goals] unreadable plan (%s): %.300s", exc, raw)
+            return None
+
+    async def _run_goal_cycle(self, recent_memories: list[Any]) -> None:
+        """Choose goals, look for the answers to their questions, close those that are over.
+
+        Goals about ECHO's own defects are pursued by :mod:`echo.evolution`, not here.
+        """
+        from echo.core.user_activity import is_active  # noqa: PLC0415
+        from echo.memory.goal_metrics import knowledge  # noqa: PLC0415
+
+        if is_active():
+            logger.debug("[Goals] Skipped — user recently active")
+            return
+        try:
+            mine = await self._review_goals()
+            plan = await self._plan_goals(mine, recent_memories)
+            if plan is None:
+                return
+
+            def find(goal_id: object) -> dict[str, Any] | None:
+                start = str(goal_id or "").strip("[] ")
+                return next((g for g in mine if len(start) >= 6 and g["id"].startswith(start)), None)
+
+            for item in plan.get("abandon") or []:
+                if goal := find(item.get("goal_id")):
+                    await self._close_goal(goal, "abandoned", str(item.get("why") or "")[:300])
+                    mine.remove(goal)
+
+            first_search: dict[str, str] = {}
+            for item in plan.get("new_goals") or []:
+                # One at a time, and never all the places: ECHO's defects need some too.
+                if first_search or len(mine) >= _MAX_CURIOUS_GOALS:
+                    break
+                questions = [str(q).strip() for q in item.get("questions") or [] if str(q).strip()]
+                title = str(item.get("title") or "").strip()
+                if not title or len(questions) < 2:
+                    continue  # nothing to tell success from failure
+                try:
+                    created = await goal_store.create(
+                        title=title[:200], description=str(item.get("description") or "")[:500],
+                        priority=float(item.get("priority") or 0.5), tags=["curiosity"],
+                        metric=knowledge(questions),
+                    )
+                except (TypeError, ValueError):
+                    break  # no room left
+                mine.append(created)
+                first_search[created["id"]] = str(item.get("search_query") or questions[0])
+                logger.info("[Goals] New goal: %s", created["title"])
+
+            planned = {
+                goal["id"]: item for item in plan.get("next_actions") or []
+                if (goal := find(item.get("goal_id")))
+            }
+            pursued = 0
+            for goal in sorted(mine, key=lambda g: g["priority"], reverse=True):
+                if pursued >= _MAX_PURSUITS_PER_CYCLE or is_active():
+                    break
+                query = first_search.get(goal["id"])
+                item = planned.get(goal["id"]) or (query and {"search_query": query})
+                if item:
+                    await self._pursue(goal, item)
+                    pursued += 1
+        except Exception as exc:  # noqa: BLE001
+            logger.error("[Goals] Goal cycle failed: %s", exc, exc_info=True)
+
+    async def _pursue(self, goal: dict[str, Any], item: dict[str, Any]) -> None:
+        """One attempt at *goal*: write a note, or search and answer its open questions."""
+        path, content = item.get("note_path"), item.get("note_content")
+        if path and content:
+            from echo.mcp import mcp_manager  # noqa: PLC0415
+
+            written = str(await mcp_manager.call_tool(
+                "echo-workspace__echo_write_file", {"path": path, "content": content}
+            ))
+            await goal_store.add_action(
+                goal["id"], description=f"Nota {path}", result=written[:400],
+                status="done" if written.startswith("OK") else "failed",
+            )
+            return
+
+        query = str(item.get("search_query") or item.get("action") or "").strip()[:200]
+        if not query:
+            return
+        action = await goal_store.add_action(
+            goal["id"], description=f"Ricerca: {query}", result="In corso…", status="pending"
+        )
+        assert action is not None
+        try:
+            status, result = await self._search_for(goal, query)
+        except Exception as exc:  # noqa: BLE001 — an attempt that breaks is still an attempt
+            logger.warning("[Goals] attempt failed", exc_info=True)
+            status, result = "failed", f"{type(exc).__name__}: {exc}"[:300]
+        await goal_store.update_action(action["id"], status, result)
+
+    @staticmethod
+    async def _sources(query: str) -> dict[str, str]:
+        """Text found for *query*, by URL."""
+        found: list[SearchResult] = []
+        for batch in await asyncio.gather(
+            arxiv_search(query, max_results=3),
+            wikipedia_search(query, max_results=2),
+            hn_search(query, max_results=2),
+            brave_web_search(query, max_results=3),
+            return_exceptions=True,
+        ):
+            if isinstance(batch, BaseException):
+                logger.info("[Goals] a source failed: %s", batch)
+            else:
+                found += batch
+        urls = [r.url for r in reversed(found) if r.url]
+        found += await mcp_fetch_results(urls, query, max_per_url=4000)
+        texts: dict[str, str] = {}
+        for r in found[:14]:
+            key = r.url or r.title
+            texts[key] = f"{texts.get(key, '')}\n{r.title}. {r.snippet[:3000]}".strip()
+        return texts
+
+    async def _search_for(self, goal: dict[str, Any], query: str) -> tuple[str, str]:
+        """Search *query* and answer the open questions of *goal*. Returns (status, result)."""
+        from echo.core.user_activity import wait_if_generating  # noqa: PLC0415
+        from echo.memory.goal_metrics import quote_is_real  # noqa: PLC0415
+
+        texts = await self._sources(query)
+        if not texts:
+            return "failed", "Nessun risultato"
+        questions = goal["metric"].get("questions", [])
+        answers = dict(goal["metric"].get("answers", {}))
+        still_open = [f"{n}. {q}" for n, q in enumerate(questions, 1) if str(n) not in answers]
+        prompt = self._GOAL_PURSUE_PROMPT.format(
+            goal_title=goal["title"],
+            goal_description=goal["description"],
+            questions="\n".join(still_open) or "(none: summarise what helps the goal)",
+            search_query=query,
+            search_results="\n\n".join(f"SOURCE {url}\n{text}" for url, text in texts.items()),
+            language=settings.echo_language,
+        )
+        await wait_if_generating()
+        async with _llm_semaphore:
+            raw = await llm.chat(
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.2, max_tokens=settings.llm_max_tokens_goal_pursue,
+            )
+        reply = self._extract_json(raw)
+
+        verified = 0
+        for answer in reply.get("answers") or []:
+            number, quote = str(answer.get("question")), str(answer.get("quote") or "")
+            source = next((url for url, text in texts.items() if quote_is_real(quote, text)), None)
+            if source is None or number in answers or number not in map(str, range(1, len(questions) + 1)):
+                continue
+            answers[number] = {
+                "answer": str(answer.get("answer"))[:500], "quote": quote[:500], "source": source,
+            }
+            verified += 1
+            await self._semantic.store(
+                content=f"{questions[int(number) - 1]}\n{answers[number]['answer']}\nSource: {source}",
+                tags=["goals", "verified_answer", f"goal:{goal['id'][:8]}"], salience=0.7,
+            )
+        summary = str(reply.get("summary") or "")[:400]
+        if not questions:
+            return "done", summary
+        if verified:
+            goal["metric"] = {**goal["metric"], "answers": answers}
+            await goal_store.set_metric(goal["id"], goal["metric"])
+        return "done" if verified else "failed", f"{summary} (risposte con fonte verificata: {verified})"
 
     @staticmethod
     def _extract_json(raw: str) -> dict:
@@ -382,326 +658,6 @@ Respond ONLY with valid JSON:
             text = text[start : end + 1]
         return json.loads(text)
 
-    async def _consolidate_goal_knowledge(
-        self,
-        goal: dict[str, Any],
-        *,
-        reason: str,
-    ) -> bool:
-        """Close a goal and fold its research into one semantic memory.
-
-        This is the single place goals are consolidated. ``consolidate_goal``
-        returns ``None`` for a goal that is no longer active, which makes the
-        operation idempotent: a goal closed earlier in the same cycle cannot be
-        stored twice.
-
-        Args:
-            goal: the goal dict as returned by ``goal_store.list_active()``.
-            reason: how the goal ended — ``completed``, ``achieved`` or
-                ``abandoned``. Used as the memory headline.
-
-        Returns:
-            True if a consolidated memory was written.
-        """
-        consolidated = await goal_store.consolidate_goal(goal["id"])
-        if not consolidated or not consolidated["results"]:
-            return False
-
-        knowledge_text = (
-            f"[Goal {reason}: {goal['title']}]\n"
-            f"Description: {goal['description']}\n\n"
-            "Key findings:\n"
-            + "\n".join(f"• {r[:300]}" for r in consolidated["results"][:10])
-        )
-        if not await self._is_novel(knowledge_text):
-            return False
-
-        # Abandoned research is still worth keeping, but ranks below work that
-        # actually reached its objective.
-        salience = 0.70 + 0.25 * goal["priority"]
-        if reason == "abandoned":
-            salience *= 0.7
-        await self._semantic.store(
-            content=knowledge_text[:2000],
-            tags=["goals", "consolidated", f"goal:{goal['id'][:8]}"],
-            salience=min(salience, 0.95),
-        )
-        logger.info(
-            "[Goals] Knowledge consolidated (%s) for: %s (salience=%.2f)",
-            reason, goal["title"], salience,
-        )
-        return True
-
-    async def run_goal_cycle(self, limit: int = 20) -> None:
-        """Public entry point for a goal review/pursuit pass.
-
-        Used by the `goal_reflect` cron task, which previously imported a
-        non-existent `curiosity.goal_engine` module and silently no-opped.
-        """
-        recent_memories = await self._episodic.get_all(limit=limit)
-        await self._run_goal_cycle(recent_memories)
-
-    async def _run_goal_cycle(self, recent_memories: list[Any]) -> None:
-        """Review state, update goals, and pursue active goals with searches.
-
-        Enforces MAX_GOAL_ITERATIONS: when a goal reaches the limit, it is
-        force-consolidated — all research results are synthesised into a
-        single semantic memory entry representing the acquired knowledge.
-        """
-        from echo.core.user_activity import is_active as _ua  # noqa: PLC0415
-        if _ua():
-            logger.debug("[Goals] Skipped — user recently active")
-            return
-        try:
-            # ── Step 0: Force-consolidate goals that exceeded max iterations ──
-            # Threshold must match the pursuit guard below (MAX_GOAL_ITERATIONS - 1),
-            # otherwise a goal that stops being pursued at 9 actions never reaches
-            # 10 and stalls in 'active' forever.
-            active_goals = await goal_store.list_active()
-            for g in active_goals:
-                action_count = len(g["actions"])
-                if action_count >= MAX_GOAL_ITERATIONS - 1:
-                    logger.info(
-                        "[Goals] Goal '%s' reached %d iterations — force-consolidating",
-                        g["title"], action_count,
-                    )
-                    await self._consolidate_goal_knowledge(g, reason="completed")
-
-            # Build context
-            conversations = "\n".join(
-                f"- {m.content[:200]}" for m in recent_memories[:10]
-            )
-            active_goals = await goal_store.list_active()  # refresh after consolidations
-
-            # Get meta state if available
-            try:
-                from echo.core.pipeline import pipeline  # noqa: PLC0415
-                meta = pipeline.meta_state
-                meta_state_text = (
-                    f"Mood: {getattr(meta, 'mood', 'unknown')} | "
-                    f"Energy: {getattr(meta, 'energy_level', 'unknown')} | "
-                    f"Coherence: {getattr(meta, 'coherence_index', 'unknown')}"
-                )
-            except Exception:  # noqa: BLE001
-                meta_state_text = "State unavailable"
-
-            # Format active goals for prompt, including what has already been
-            # tried. Without the action history the LLM keeps re-proposing
-            # searches it has already run.
-            if active_goals:
-                _goal_blocks: list[str] = []
-                for g in active_goals:
-                    _block = (
-                        f"  [{g['id'][:8]}] {g['title']} — {g['description'][:100]}"
-                    )
-                    _recent = [
-                        a for a in g["actions"]
-                        if a.get("description") and a["status"] == "done"
-                    ][-3:]
-                    if _recent:
-                        _block += "\n" + "\n".join(
-                            f"      ✓ already done: {a['description'][:110]}"
-                            for a in _recent
-                        )
-                    _block += f"\n      ({len(g['actions'])}/{MAX_GOAL_ITERATIONS} iterations used)"
-                    _goal_blocks.append(_block)
-                goals_text = "\n".join(_goal_blocks)
-            else:
-                goals_text = "  (none)"
-
-            # Step 1: Reflect and plan
-            from echo.core.user_activity import wait_if_generating as _wait_gen2  # noqa: PLC0415
-            await _wait_gen2()
-            async with _llm_semaphore:
-                reflect_raw = await llm.chat(
-                    messages=[{
-                        "role": "user",
-                        "content": self._GOAL_REFLECT_PROMPT.format(
-                            conversations=conversations or "(no recent conversations)",
-                            meta_state=meta_state_text,
-                            active_goals=goals_text,
-                            active_count=len(active_goals),
-                            max_goals=MAX_ACTIVE_GOALS,
-                        ),
-                    }],
-                    temperature=0.4,
-                    max_tokens=settings.llm_max_tokens_goal_reflect,
-                )
-
-            logger.info("[Goals] reflect raw len=%d preview=%.200r", len(reflect_raw), reflect_raw)
-            if not reflect_raw.strip():
-                logger.warning("[Goals] LLM returned empty response — max_tokens may be too low (budget=%d)", settings.llm_max_tokens_goal_reflect)
-                return
-            try:
-                plan = self._extract_json(reflect_raw)
-            except (json.JSONDecodeError, ValueError) as exc:
-                logger.warning("[Goals] reflection parse error (%s) — raw: %.400s", exc, reflect_raw)
-                return
-            logger.info("[Goals] plan — new:%d achieved:%d abandoned:%d actions:%d",
-                        len(plan.get('new_goals', [])),
-                        len(plan.get('achieved_ids', [])),
-                        len(plan.get('abandoned_ids', [])),
-                        len(plan.get('next_actions', [])))
-
-            # Step 2: Mark achieved goals
-            for gid in plan.get("achieved_ids", []):
-                # find full id (might be truncated to 8 chars)
-                matched = next((g for g in active_goals if g["id"].startswith(gid)), None)
-                if matched:
-                    await goal_store.add_action(
-                        matched["id"],
-                        description="Goal marked as achieved during reflection cycle",
-                        result="Achieved",
-                        status="done",
-                    )
-                    await goal_store.update_status(matched["id"], "achieved")
-                    logger.info("[Goals] Achieved: %s", matched["title"])
-
-            # Step 3: Abandon goals — salvage the research first so the tokens
-            # already spent on them are not thrown away.
-            for gid in plan.get("abandoned_ids", []):
-                matched = next((g for g in active_goals if g["id"].startswith(gid)), None)
-                if matched:
-                    await self._consolidate_goal_knowledge(matched, reason="abandoned")
-                    await goal_store.update_status(matched["id"], "abandoned")
-                    logger.info("[Goals] Abandoned: %s", matched["title"])
-
-            # Step 4: Create new goals
-            current_count = await goal_store.count_active()
-            for ng in plan.get("new_goals", []):
-                if current_count >= MAX_ACTIVE_GOALS:
-                    break
-                try:
-                    created = await goal_store.create(
-                        title=ng.get("title", "")[:200],
-                        description=ng.get("description", "")[:500],
-                        priority=float(ng.get("priority", 0.5)),
-                    )
-                    current_count += 1
-                    logger.info("[Goals] New goal: %s", created["title"])
-                    await goal_store.add_action(
-                        created["id"],
-                        description="Goal defined during curiosity reflection cycle",
-                        result="Created",
-                        status="done",
-                    )
-                except ValueError:
-                    break
-
-            # Step 5: Pursue active goals with search
-            active_goals = await goal_store.list_active()  # refresh after updates
-            for action_plan in plan.get("next_actions", [])[:_MAX_PURSUITS_PER_CYCLE]:
-                gid = action_plan.get("goal_id", "")
-                goal = next((g for g in active_goals if g["id"].startswith(gid)), None)
-                if not goal:
-                    continue
-
-                # Iteration limit: leave one slot so the consolidation pass in
-                # Step 0 can record its closing action.
-                if len(goal["actions"]) >= MAX_GOAL_ITERATIONS - 1:
-                    logger.info("[Goals] Goal '%s' at max iterations — skipping pursuit", goal["title"])
-                    continue
-
-                # File-action: if the plan specifies a file_path + content, use echo_workspace
-                file_path = action_plan.get("file_path")
-                file_content = action_plan.get("file_content")
-                if file_path and file_content:
-                    try:
-                        from echo.mcp import mcp_manager  # noqa: PLC0415
-                        result_text = await mcp_manager.call_tool(
-                            "echo-workspace__echo_write_file",
-                            {"path": file_path, "content": file_content},
-                        )
-                        await goal_store.add_action(
-                            goal["id"],
-                            description=f"Wrote file {file_path}",
-                            result=str(result_text)[:400],
-                            status=(
-                                "failed" if result_text.startswith(("Error", "[MCP")) else "done"
-                            ),
-                        )
-                        logger.info("[Goals] File action on %s: %.100s", file_path, result_text)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.warning("[Goals] File action failed for %s: %s", file_path, exc)
-                    continue
-
-                query = action_plan.get("search_query", action_plan.get("action", ""))
-                if not query:
-                    continue
-
-                # Record the planned action
-                await goal_store.add_action(
-                    goal["id"],
-                    description=f"Searching: {action_plan.get('action', query)}",
-                    result="In progress…",
-                    status="pending",
-                )
-
-                # Search
-                try:
-                    results = await asyncio.gather(
-                        arxiv_search(query, max_results=2),
-                        hn_search(query, max_results=2),
-                        brave_web_search(query, max_results=2),
-                    )
-                    all_results = [r for sublist in results for r in sublist]
-                    search_text = "\n".join(
-                        f"- [{r.source}] {r.title}: {r.snippet[:200]}"
-                        for r in all_results[:6]
-                    ) or "(no results found)"
-                except Exception as exc:  # noqa: BLE001
-                    search_text = f"Search failed: {exc}"
-                    all_results = []
-
-                # Ask LLM to interpret results
-                try:
-                    from echo.core.user_activity import wait_if_generating as _wait_gen3  # noqa: PLC0415
-                    await _wait_gen3()
-                    async with _llm_semaphore:
-                        pursue_raw = await llm.chat(
-                            messages=[{
-                                "role": "user",
-                                "content": self._GOAL_PURSUE_PROMPT.format(
-                                    goal_title=goal["title"],
-                                    goal_description=goal["description"],
-                                    search_query=query,
-                                    search_results=search_text,
-                                ),
-                            }],
-                            temperature=0.3,
-                            max_tokens=settings.llm_max_tokens_goal_pursue,
-                        )
-                    pursue = self._extract_json(pursue_raw)
-                except Exception:  # noqa: BLE001
-                    pursue = {"summary": search_text[:300], "achieved": False}
-
-                summary = pursue.get("summary", "")[:400]
-                achieved = pursue.get("achieved", False)
-
-                # Update the action with results
-                await goal_store.add_action(
-                    goal["id"],
-                    description=f"Result for: {action_plan.get('action', query)}",
-                    result=summary,
-                    status="done",
-                )
-
-                # Store as semantic memory
-                if summary and await self._is_novel(summary):
-                    await self._semantic.store(
-                        content=f"[Goal research: {goal['title']}] {summary}",
-                        tags=["goals", f"goal:{goal['id'][:8]}"],
-                        salience=0.6,
-                    )
-
-                if achieved:
-                    # Consolidate all research into knowledge before marking achieved
-                    await self._consolidate_goal_knowledge(goal, reason="achieved")
-                    logger.info("[Goals] Goal achieved via research: %s", goal["title"])
-
-        except Exception as exc:  # noqa: BLE001
-            logger.error("[Goals] Goal cycle failed: %s", exc, exc_info=True)
-
     # ------------------------------------------------------------------
     # Main cycle
     # ------------------------------------------------------------------
@@ -712,7 +668,7 @@ Respond ONLY with valid JSON:
         Args:
             force: bypass idle/activity guards (for manual UI triggers).
         """
-        global _cycle_counter, _recently_searched, _is_running, _last_goal_cycle_at, _last_cycle_started_at, _last_completed_memory_id  # noqa: PLW0603
+        global _cycle_counter, _recently_searched, _is_running, _last_cycle_started_at, _last_completed_memory_id  # noqa: PLW0603
 
         # ── Activity record ──────────────────────────────────────────────────
         started_at = datetime.now(timezone.utc)
@@ -766,6 +722,7 @@ Respond ONLY with valid JSON:
         _is_running = True
         _last_cycle_started_at = _time.monotonic()
         try:
+            from echo.core.user_activity import is_active as _ua  # noqa: PLC0415
             if not settings.curiosity_enabled:
                 return _done("skipped", "disabled")
 
@@ -783,6 +740,12 @@ Respond ONLY with valid JSON:
 
             # 1. Load recent episodic memories
             recent_memories = await self._episodic.get_all(limit=20)
+
+            # Goals first, before anything that needs a new message from the user: an
+            # agent whose goals wait for someone to talk to it has none of its own.
+            if not _ua() and await runtime_state.seconds_since("goal_cycle") >= _GOAL_CYCLE_COOLDOWN:
+                await runtime_state.mark("goal_cycle")
+                await self._run_goal_cycle(recent_memories)
             if not recent_memories:
                 logger.debug("Curiosity skipped — no episodic memories yet")
                 return _done("skipped", "no_episodic_memories")
@@ -817,22 +780,9 @@ Respond ONLY with valid JSON:
                 return _done("skipped", f"not_idle ({idle_seconds:.0f}s < {threshold}s)")
 
             # 2a. Also skip if user is actively in a session (bypassed by force=True)
-            from echo.core.user_activity import is_active as _ua  # noqa: PLC0415
             if not force and _ua():
                 logger.debug("Curiosity skipped — user session active")
                 return _done("skipped", "user_session_active")
-
-            # 2b. Goal management — run when idle, but throttled (see _GOAL_CYCLE_COOLDOWN)
-            import time as _time_mod  # noqa: PLC0415
-            _now_mono = _time_mod.monotonic()
-            if _now_mono - _last_goal_cycle_at >= _GOAL_CYCLE_COOLDOWN:
-                _last_goal_cycle_at = _now_mono
-                await self._run_goal_cycle(recent_memories)
-            else:
-                logger.debug(
-                    "Goal cycle throttled — %.0fs until next run",
-                    _GOAL_CYCLE_COOLDOWN - (_now_mono - _last_goal_cycle_at),
-                )
 
             # 3. Extract topics (or use ZPD topics every N cycles)
             _is_zpd_cycle = (_cycle_counter % _ZPD_EVERY_N_CYCLES == (_ZPD_EVERY_N_CYCLES - 1))

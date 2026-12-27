@@ -1,5 +1,5 @@
 import {
-  Activity, BookMarked, BookOpen, CalendarClock, Compass, Database, FileText, Gauge, LayoutDashboard, MessageSquare,
+  Activity, BookMarked, BookOpen, CalendarClock, Compass, Database, Dna, FileText, Gauge, LayoutDashboard, MessageSquare,
   Moon, Network, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -42,6 +42,7 @@ export const GROUPS: { label: string | null; pages: Page[] }[] = [
   {
     label: 'Autonomia',
     pages: [
+      { id: 'evolution', label: 'Evoluzione', about: 'Che cosa ECHO prova a cambiare in sé stesso, e con quale risultato', icon: Dna },
       { id: 'goals', label: 'Obiettivi', about: 'Che cosa ECHO sta cercando di ottenere', icon: Target },
       { id: 'curiosity', label: 'Curiosità', about: 'Ricerche autonome e interessi', icon: Compass },
       { id: 'cron', label: 'Attività pianificate', about: 'Compiti che si ripetono nel tempo', icon: CalendarClock },

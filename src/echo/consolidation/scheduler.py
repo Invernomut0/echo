@@ -21,6 +21,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from echo.core import runtime_state
 from echo.core.event_bus import bus
 from echo.core.types import CognitiveEvent, ConsolidationReport, DreamEntry, EventTopic
 
@@ -33,6 +34,7 @@ DEEP_INTERVAL = 43_200   # 12 hours
 # How often the LLM-based metacognitive review may run outside the REM cycle.
 METACOG_REVIEW_INTERVAL = 4 * 3600  # 4 hours
 _METACOG_REVIEW_TOKENS = 1500
+_MIN_DEEP_WAIT = 900  # leave a fresh start alone for a while
 
 
 class ConsolidationScheduler:
@@ -119,10 +121,12 @@ class ConsolidationScheduler:
     async def _deep_loop(self) -> None:
         logger.info("Deep (REM) heartbeat started (interval=%ds)", self._deep_interval)
         while self._running:
-            self._next_deep_at = datetime.now(timezone.utc) + timedelta(
-                seconds=self._deep_interval
-            )
-            await asyncio.sleep(self._deep_interval)
+            # Counted from the last one, not from the start of this process: otherwise a
+            # computer that is switched off every evening never dreams.
+            elapsed = await runtime_state.seconds_since("deep_cycle")
+            wait = min(self._deep_interval, max(_MIN_DEEP_WAIT, self._deep_interval - elapsed))
+            self._next_deep_at = datetime.now(timezone.utc) + timedelta(seconds=wait)
+            await asyncio.sleep(wait)
             if not self._running:
                 break
             if self._deep_running:
@@ -131,6 +135,7 @@ class ConsolidationScheduler:
             try:
                 self._deep_running = True
                 logger.info("REM consolidation tick")
+                await runtime_state.mark("deep_cycle")
                 report = await self._run_deep()
                 self._last_report = report
                 self._last_deep_at = datetime.now(timezone.utc)
@@ -329,27 +334,6 @@ class ConsolidationScheduler:
                         })
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Proactive engine error: %s", exc)
-
-        # Autonomous self-modification (6h cooldown — effectively max 4×/day)
-        if self._pipeline is not None:
-            try:
-                from echo.core.user_activity import is_active as _ua_sm  # noqa: PLC0415
-                if not _ua_sm():
-                    from echo.self_modification.engine import self_modification_engine  # noqa: PLC0415
-                    mod = await self_modification_engine.evaluate_and_modify(self._pipeline)
-                    if mod:
-                        self._event_log.append({
-                            "id": str(uuid.uuid4())[:8],
-                            "type": "selfmod",
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
-                            "actions": {
-                                "file": mod.get("file", ""),
-                                "description": mod.get("description", ""),
-                                "pushed": mod.get("pushed", False),
-                            },
-                        })
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Self-modification engine error: %s", exc)
 
         # GitHub wiki sync — runs every WIKI_SYNC_INTERVAL_H hours (default 24h)
         try:
@@ -827,6 +811,7 @@ class ConsolidationScheduler:
             raise RuntimeError("A deep consolidation cycle is already running")
         self._deep_running = True
         try:
+            await runtime_state.mark("deep_cycle")
             return await self._trigger_rem_now_locked(DreamPhase, ConsolidationPhase, DreamStore)
         finally:
             self._deep_running = False
@@ -873,6 +858,15 @@ class ConsolidationScheduler:
     # ------------------------------------------------------------------
     # Status
     # ------------------------------------------------------------------
+
+    def log_event(self, kind: str, actions: dict[str, Any]) -> None:
+        """Add an entry to the log shown on the page "Registro"."""
+        self._event_log.append({
+            "id": str(uuid.uuid4())[:8],
+            "type": kind,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "actions": actions,
+        })
 
     @property
     def event_log(self) -> list[dict[str, Any]]:

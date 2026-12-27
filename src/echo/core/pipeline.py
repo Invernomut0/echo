@@ -21,6 +21,7 @@ from typing import Any
 
 from echo.agents.orchestrator import Orchestrator
 from echo.consolidation.scheduler import ConsolidationScheduler
+from echo.core import runtime_state
 from echo.core.config import settings
 from echo.core.event_bus import bus
 from echo.core.llm_client import llm
@@ -90,7 +91,9 @@ class Turn:
     metrics: TurnMetrics = field(init=False)
 
     def __post_init__(self) -> None:
-        self.metrics = TurnMetrics(self.id, self.source, provider_model())
+        self.metrics = TurnMetrics(
+            self.id, self.source, provider_model(), question=self.user_input[:500]
+        )
 
     def note_tool(self, step: dict[str, Any] | None) -> None:
         """Keep what an external tool answered. ECHO's own tools only tell it what it knows."""
@@ -160,7 +163,10 @@ class CognitivePipeline:
         from echo.core.db import startup as db_startup
         from echo.cron.tools import register_cron_tools
         from echo.mcp import mcp_manager
+        from echo.evolution.engine import evolution
+        from echo.evolution.tools import register_evolution_tools
         from echo.memory.reindex import reindex_if_stale
+        from echo.motivation.adaptive_drives import adaptive_drives
         from echo.self_model.metacognition import metacognitive_model
         from echo.self_model.tools import register_self_model_tools
 
@@ -173,6 +179,8 @@ class CognitivePipeline:
         )
         self.spawn(reindex_if_stale())
         await self.meta_tracker.load_latest()
+        self._interaction_count = await runtime_state.load("interaction_count", 0)
+        await adaptive_drives.startup()
         await metacognitive_model.startup()
         self.consolidation.attach_pipeline(self)
         self.consolidation.start()
@@ -186,6 +194,8 @@ class CognitivePipeline:
         register_self_model_tools(mcp_manager, self.identity_graph)
         register_calibration_tools(mcp_manager)
         await harness.startup()
+        register_evolution_tools(mcp_manager)
+        await evolution.startup(self)
         self._ready = True
 
         # ECHO does NOT trigger loading — the model must be pre-loaded by the user.
@@ -238,7 +248,9 @@ class CognitivePipeline:
             self._bootstrap_task.cancel()
             await asyncio.gather(self._bootstrap_task, return_exceptions=True)
         from echo.calibration.harness import harness
+        from echo.evolution.engine import evolution
 
+        await evolution.stop()
         await harness.stop()
         await self.cron.shutdown()
         await self.consolidation.stop()
@@ -363,6 +375,10 @@ class CognitivePipeline:
                     "history": turn.history,
                     "wiki": turn.wiki,
                     "beliefs": self.identity_graph.all_beliefs(),
+                    "in_mind": [
+                        i.content for i in self.workspace.snapshot.items
+                        if i.source_agent != "archivist"  # memories have their own block
+                    ],
                 }
                 parts: list[str] = []
                 async with aclosing(self.orchestrator.stream(
@@ -381,6 +397,7 @@ class CognitivePipeline:
                         parts.append(delta)
                         yield delta
                 turn.response = "".join(parts).strip()
+                turn.metrics.answer = turn.response[:1000]
                 if not turn.response:
                     raise RuntimeError(
                         "Il modello ha restituito una risposta vuota. Riprova; se succede "
@@ -435,9 +452,10 @@ class CognitivePipeline:
 
         # Embedded once: both stores need the same vector.
         vector = await llm.embed_one(turn.user_input) or None
+        n = settings.recall_results
         episodic, semantic = await asyncio.gather(
-            self.episodic.retrieve_similar(turn.user_input, n_results=5, query_vector=vector),
-            self.semantic.retrieve_similar(turn.user_input, n_results=5, query_vector=vector),
+            self.episodic.retrieve_similar(turn.user_input, n_results=n, query_vector=vector),
+            self.semantic.retrieve_similar(turn.user_input, n_results=n, query_vector=vector),
         )
         turn.memories = semantic + episodic  # semantic facts first (identity, name)
         turn.memory_sources |= {"episodic": len(episodic), "semantic": len(semantic)}
@@ -466,6 +484,20 @@ class CognitivePipeline:
         hint = self.learning.personalization.style_hint()
         if hint:
             self.workspace.broadcast(hint, "learning", salience=0.40)
+
+        from echo.memory.goals import goal_store  # noqa: PLC0415
+        from echo.motivation.adaptive_drives import adaptive_drives  # noqa: PLC0415
+
+        for content, salience in adaptive_drives.behaviors(self.meta_state.drives):
+            self.workspace.broadcast(content, "adaptive_drives", salience=salience)
+        try:
+            for goal in (await goal_store.list_active())[:1]:
+                self.workspace.broadcast(
+                    f"[My current goal] {goal['title']}", "planner",
+                    salience=0.4 + 0.2 * goal["priority"],
+                )
+        except Exception:  # noqa: BLE001
+            logger.warning("Goals left out of the workspace", exc_info=True)
 
         # CO-EVOLUTION: sometimes bring up something found while idle; p grows with arousal
         if random.random() < 0.2 + 0.3 * self.meta_state.arousal:  # noqa: S311

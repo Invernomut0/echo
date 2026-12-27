@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "echo"
-version = "0.7.0"
+version = "0.8.0"
 description = "PROJECT ECHO — Persistent Self-Modifying Cognitive Architecture"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -98,9 +98,13 @@ files = [
     "src/echo/calibration",
     "src/echo/core",
     "src/echo/evaluation",
+    "src/echo/evolution",
+    "src/echo/self_modification",
+    "src/echo/memory/goal_metrics.py",
+    "src/echo/memory/lexical.py",
+    "scripts/echo_guard.py",
     "src/echo/memory/kernel.py",
     "src/echo/memory/reindex.py",
-    "src/echo/self_modification/git_ops.py",
 ]
 
 

@@ -7,6 +7,7 @@ import { useEchoState, useGraph, useHistory, useLLMHealth } from './hooks'
 import { GROUPS, PAGES } from './pages'
 import ChatPanel from './components/ChatPanel'
 import CommandPalette from './components/CommandPalette'
+import EchoMark from './components/EchoMark'
 import TokenDialog from './components/TokenDialog'
 import { ErrorBoundary, Notice } from './components/ui'
 
@@ -16,6 +17,7 @@ const Calibration = lazy(() => import('./components/Calibration'))
 const ConsolidationPanel = lazy(() => import('./components/ConsolidationPanel'))
 const CronPanel = lazy(() => import('./components/CronPanel'))
 const Dashboard = lazy(() => import('./components/Dashboard'))
+const Evolution = lazy(() => import('./components/Evolution'))
 const CuriosityPanel = lazy(() => import('./components/CuriosityPanel'))
 const EchoMdPanel = lazy(() => import('./components/EchoMdPanel'))
 const Facts = lazy(() => import('./components/Facts'))
@@ -60,6 +62,7 @@ function renderPage(id: string) {
     case 'consolidation': return <ConsolidationPanel />
     case 'goals': return <GoalsPanel active />
     case 'curiosity': return <CuriosityPanel />
+    case 'evolution': return <Evolution />
     case 'cron': return <CronPanel active />
     case 'heartbeat': return <HeartbeatPanel active />
     case 'personality': return <EchoMdPanel />
@@ -118,7 +121,7 @@ export default function App() {
   return (
     <div className="shell">
       <nav className={`nav${navOpen ? ' nav--open' : ''}`} aria-label="Pagine">
-        <div className="nav-brand">ECHO</div>
+        <div className="nav-brand"><EchoMark size={22} />ECHO</div>
         <button className="nav-search" onClick={() => setPalette(true)}>
           <Search size={14} aria-hidden /> Vai a… <kbd>{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
         </button>

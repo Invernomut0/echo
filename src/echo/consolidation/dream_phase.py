@@ -15,6 +15,7 @@ from echo.core.config import settings
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 
 from echo.core.llm_client import llm
 from echo.core.types import DreamEntry, MetaState
@@ -85,7 +86,8 @@ class DreamPhase:
         # Import here to keep module loading fast and avoid circular imports
         from echo.consolidation.creative_synthesis import CreativeSynthesis
         from echo.consolidation.swarm_dream import SwarmDream
-        from echo.consolidation.weight_evolution import WeightEvolution
+        from echo.consolidation.weight_evolution import WeightEvolution, credit
+        from echo.core import turn_metrics
 
         # Run base LLM dream + CreativeSynthesis + SwarmDream in parallel
         async def _base_dream() -> str:
@@ -119,8 +121,9 @@ class DreamPhase:
         # meta_state must be passed through: without it evolve() falls back to
         # T = 0.0, so the Boltzmann-sampled selection is always fully elitist and
         # the cognitive-temperature feature never actually varies anything.
+        turns = await turn_metrics.recent(datetime.now(timezone.utc) - timedelta(days=30))
         weight_mutations = WeightEvolution().evolve(
-            current_weights, sorted_mems, meta_state=meta_state
+            current_weights, credit(turns), meta_state=meta_state
         )
 
         # Use SwarmDream winner as dream text if it scored well enough

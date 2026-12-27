@@ -1,420 +1,403 @@
-"""SelfModificationEngine — ECHO improves its own codebase autonomously.
+"""ECHO writes a change to its own source.
 
-Flow per ciclo:
-1. Valuta opportunità miglioramento (da reflection insights, curiosity, goals)
-2. LLM progetta la modifica (file + diff) sull'intero repository
-3. Applica la modifica in un worktree temporaneo, su un branch dedicato
-4. Valida la sintassi ed esegue i test unitari: se falliscono, la scarta
-5. Commit sul branch, push del solo branch e pull request in bozza
-6. Notifica Telegram
+1. It reads the evidence and picks the files to look at.
+2. It reads those files, whole or around the lines that matter, and writes exact edits plus
+   a test that shows the problem.
+3. The edits must stay within ``limits``, must not add risky calls, the new test must fail
+   on the current code and pass on the new one, and the checks of the CI must pass.
+4. When a check fails it sees the output and may correct itself, twice.
 
-Vincoli di sicurezza:
-- Spento di default (SELF_MODIFICATION_ENABLED=true per attivarlo)
-- Non tocca mai il branch corrente né i file in uso: decide l'utente se fare merge
-- NON può toccare i percorsi in _FORBIDDEN: segreti, dati, test e regole di sicurezza
-- Max 1 modifica ogni 6 ore
+What comes out is a commit on a branch. Whether it is worth keeping is decided elsewhere.
 """
 
 from __future__ import annotations
 
-import json
+import ast
 import logging
 import re
-import time as _time
-from datetime import UTC, datetime
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
-# Lazy — imported here to avoid circular at module load, used in _forbidden check
-def _repo_root() -> Path:
-    from echo.self_modification.git_ops import repo_root  # noqa: PLC0415
-    return repo_root()
+from echo.core.config import settings
+from echo.core.llm_client import llm
+from echo.evolution.text import parse_json
+from echo.self_modification import git_ops, limits
 
 logger = logging.getLogger(__name__)
 
-_COOLDOWN_S: float = 21600.0   # 6 hours between modifications
-# Files/dirs ECHO must never touch autonomously
-_FORBIDDEN = {
-    # This file — ECHO cannot modify its own modification engine
-    "src/echo/self_modification/engine.py",
-    # The rules that contain it
-    "src/echo/self_modification/git_ops.py",
-    "src/echo/api/security.py",
-    "src/echo/core/subprocess_env.py",
-    "scripts/mcp_echo_workspace.py",
-    "scripts/mcp_bash_server.py",
-    "data/mcp.json",
-    ".github",
-    # A change must pass these tests, so it may not edit them
-    "tests",
-    # Secrets and runtime data
-    ".env",
-    "data/sqlite",
-    "data/chroma",
-    # Lock files (managed by uv/npm)
-    "uv.lock",
-    "frontend/package-lock.json",
-    "frontend/node_modules",
-}
+_ATTEMPTS = 3
+_WHOLE_FILE_CHARS = 26_000
+_CONTEXT_CHARS = 70_000
+_AROUND = 70  # lines shown before and after a point of interest
 
-_SYSTEM_PROMPT = """\
-You are ECHO's autonomous self-improvement module. You have full access to your entire \
-repository and can modify any file listed in AVAILABLE FILES below.
+_LOCATE = """\
+You maintain ECHO, a cognitive assistant in Python (FastAPI, asyncio, SQLAlchemy) with a \
+React frontend. Find the cause of this problem in its source.
 
-ECHO is a cognitive AI system with: memory (episodic/semantic/wiki), 6 specialist agents, \
-curiosity engine, consolidation heartbeat, self-modification, cron scheduler, Telegram \
-integration, and a React frontend.
+PROBLEM
+{problem}
 
-YOUR ONLY OUTPUT MUST BE A SINGLE JSON OBJECT — no narrative, no markdown, no explanation.
-If you output anything other than pure JSON you will cause a parse error and the modification \
-will be aborted.
+ALREADY TRIED (do not repeat)
+{tried}
 
-Constraints:
-- You can modify ANY file listed in AVAILABLE FILES (src/, frontend/src/, scripts/, docs/, \
-  notes/, start.sh, etc.)
-- NEVER touch: .env, data/, tests/, src/echo/self_modification/
-- One file, one change, < 80 lines delta
-- Python .py files must pass ast.parse; TypeScript/TSX should be valid
-- Prefer fixing a real bug or a measurable problem. Do not add notes, warnings or \
-  sections to documentation: if there is no real problem, answer should_modify false
-- old_snippet is mandatory for code
+FILES
+{listing}
 
-Output format (respond ONLY with this JSON, nothing else):
-{{"should_modify": true, "file_path": "relative/path/from/repo/root", "description": "short description", "rationale": "why this improves ECHO", "old_snippet": "exact string to find and replace (empty if appending)", "new_snippet": "replacement string", "slug": "kebab-slug"}}
+Answer only with JSON:
+{{"diagnosis": "the cause, in one or two sentences", "files": ["path", …], "symbols": \
+["function or class to look at", …]}}
+At most 4 files, the ones you need to read to fix it. If the problem is not in this source \
+(network down, model error, missing key) or is not worth a change: {{"files": []}}"""
 
-If no worthwhile change exists:
-{{"should_modify": false}}"""
+_WRITE = """\
+You maintain ECHO. Fix this problem with the smallest change that removes its cause.
 
-_EVAL_PROMPT = """\
-AVAILABLE FILES IN src/echo/:
-{file_listing}
+PROBLEM
+{problem}
 
-MY INTERNAL STATE:
+DIAGNOSIS
+{diagnosis}
 
-RECENT INSIGHTS:
-{reflection_insights}
+SOURCE
+{source}
 
-ACTIVE GOALS:
-{active_goals}
+RULES
+- Change only what the fix needs. No new dependencies, notes, renames or reformatting.
+- Keep the style of the file. Comment only what the code cannot say.
+- You may not edit: {protected}, or any existing test.
+- At most {max_files} files and {max_lines} changed lines.
+- Add one new test file, {tests}/test_<topic>.py (pytest, asyncio_mode=auto; the `db` \
+fixture gives an empty database). It must fail on the current code and pass after the fix, \
+without network and without a model: replace `echo.core.llm_client.llm.chat` with \
+monkeypatch where needed.
 
-RECENT PATTERNS:
-{patterns}
+FORMAT, nothing else:
+TITLE: what changes, in one line, in {language}
+WHY: the reason, in one or two sentences, in {language}
 
-KNOWLEDGE GAPS (low-confidence beliefs):
-{knowledge_gaps}
+FILE: path/of/file.py
+<<<<<<< SEARCH
+exact lines of the file, enough to be unique
+=======
+the lines that replace them
+>>>>>>> REPLACE
 
-CURIOSITY TOPICS:
-{curiosity_topics}
+Repeat the block for each edit, with its FILE line. For a new file leave SEARCH empty.
+If no change is worth making, answer only: NONE"""
 
-PREVIOUS SELF-MODIFICATIONS (skip these files/changes):
-{previous_mods}
+_RETRY = """\
+That change did not pass:
 
-RESPOND WITH ONLY A JSON OBJECT. No text before or after. No markdown fences.
-Pick ONE small improvement from the files listed above, or return {{"should_modify": false}}."""
+{problem}
+
+Write the complete answer again, in the same format, with all the edits: they are applied to \
+the original files, not on top of the previous ones."""
+
+_BLOCK = re.compile(
+    r"^FILE:[ \t]*(?P<path>\S+)[ \t]*\n(?:```\w*\n)?<<<<<<< SEARCH\n(?P<old>.*?)^=======\n"
+    r"(?P<new>.*?)^>>>>>>> REPLACE",
+    re.MULTILINE | re.DOTALL,
+)
 
 
-class SelfModificationEngine:
-    """ECHO's autonomous self-improvement module."""
+class Rejected(Exception):
+    """The change breaks a rule or fails a check. The text goes back to its author."""
 
-    def __init__(self) -> None:
-        # Seeded from the current clock, not 0.0: _time.monotonic() counts from
-        # boot, so a zero sentinel means "cooldown already expired" on a host that
-        # has been up longer than _COOLDOWN_S — ECHO would commit a code change
-        # minutes after every restart.
-        self._last_modified: float = _time.monotonic()
-        self._modification_history: list[dict[str, Any]] = []
 
-    def reset_cooldown(self) -> None:
-        """Expire the cooldown so the next evaluation runs (manual cron trigger)."""
-        self._last_modified = _time.monotonic() - _COOLDOWN_S
+@dataclass(frozen=True)
+class Edit:
+    path: str
+    old: str
+    new: str
 
-    async def evaluate_and_modify(self, pipeline: Any) -> dict[str, Any] | None:
-        """Run one evaluation cycle. Returns modification result dict or None."""
-        from echo.core.llm_client import llm  # noqa: PLC0415
-        from echo.core.user_activity import is_active as _ua  # noqa: PLC0415
-        from echo.integrations.telegram_send import broadcast  # noqa: PLC0415
-        from echo.core.config import settings  # noqa: PLC0415
 
-        if not settings.self_modification_enabled:
-            return None
+@dataclass
+class Change:
+    title: str
+    why: str
+    edits: list[Edit]
+    texts: dict[str, str] = field(default_factory=dict)  # each file as it was judged
+    diff: str = ""
 
-        # Cooldown
-        if _time.monotonic() - self._last_modified < _COOLDOWN_S:
-            remaining = int(_COOLDOWN_S - (_time.monotonic() - self._last_modified))
-            logger.debug("SelfMod: cooldown %ds remaining", remaining)
-            return None
+    @property
+    def paths(self) -> list[str]:
+        return list(self.texts)
 
-        # Never during active user session
-        if _ua():
-            return None
 
-        # Charge the cooldown against the *attempt*, not only a successful commit.
-        # Every early return below (LLM says no, forbidden path, snippet not found,
-        # validation or commit failure) still costs a full multi-thousand-token
-        # evaluation, and leaving the clock untouched re-ran it on every 5-minute
-        # heartbeat — ~288 evaluations/day instead of the documented ≤4.
-        self._last_modified = _time.monotonic()
+# ── Reading the source ────────────────────────────────────────────────────────
 
-        # Build context
-        try:
-            context = await self._build_context(pipeline)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("SelfMod: context build failed: %s", exc)
-            return None
-
-        # LLM evaluation
-        try:
-            lang = settings.echo_language
-            lang_note = f"\nIMPORTANT: Write description, rationale, and any text values in language: {lang}."
-            raw = await llm.chat(
-                [
-                    {"role": "system", "content": _SYSTEM_PROMPT + lang_note},
-                    {"role": "user", "content": _EVAL_PROMPT.format(**context)},
-                ],
-                temperature=0.15,   # very low — must produce JSON, not narrative
-                max_tokens=900,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("SelfMod: LLM evaluation failed: %s", exc)
-            return None
-
-        # Parse
-        try:
-            text = raw.strip()
-            if text.startswith("```"):
-                lines = text.splitlines()
-                ef = next((i for i, l in enumerate(lines[1:], 1) if l.strip() == "```"), None)
-                text = "\n".join(lines[1:ef] if ef else lines[1:]).strip()
-            s = text.find("{"); e = text.rfind("}")
-            if s == -1 or e == -1:
-                return None
-            plan = json.loads(text[s:e+1])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("SelfMod: JSON parse failed: %s", exc)
-            return None
-
-        if not plan.get("should_modify"):
-            logger.info("SelfMod: no modification warranted this cycle")
-            return None
-
-        file_path = (plan.get("file_path") or "").strip()
-        if not file_path:
-            return None
-
-        # Security checks — block forbidden paths, allow everything else in repo.
-        # Resolve FIRST, then match: comparing the raw LLM string let
-        # "src/echo/self_modification/./engine.py" and "./.env" slip past the
-        # forbidden set while still resolving to the real protected files. Path
-        # containment is checked with relative_to rather than a string prefix,
-        # which would also accept a sibling directory sharing the repo's name.
-        _root = _repo_root().resolve()
-        try:
-            abs_path = (_root / file_path).resolve()
-            rel_path = abs_path.relative_to(_root)
-        except (ValueError, OSError):
-            logger.warning("SelfMod: rejected path outside repo: %s", file_path)
-            return None
-
-        rel_str = rel_path.as_posix()
-        for forbidden in _FORBIDDEN:
-            if rel_str == forbidden or rel_str.startswith(forbidden + "/"):
-                logger.warning("SelfMod: rejected forbidden path: %s (matched %s)", rel_str, forbidden)
-                return None
-
-        # is_file, not exists: a directory passes exists() and then blows up in
-        # read_text() as an opaque generic failure.
-        if not abs_path.is_file():
-            logger.warning("SelfMod: file does not exist: %s", rel_str)
-            return None
-
-        # Use the normalised form from here on (git add, notes, history).
-        file_path = rel_str
-
-        old_snippet = plan.get("old_snippet", "")
-        new_snippet = plan.get("new_snippet", "")
-        description = plan.get("description", "autonomous improvement")
-        rationale = plan.get("rationale", "")
-        slug = plan.get("slug", "improvement")
-
-        now = datetime.now(UTC)
-        slug = re.sub(r"[^a-z0-9]+", "-", str(slug).lower()).strip("-")[:40] or "improvement"
-        branch = f"echo/auto/{now.strftime('%Y%m%d-%H%M')}-{slug}"
-        try:
-            url = await self._propose(
-                branch, file_path, old_snippet, new_snippet, description, rationale
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.error("SelfMod: '%s' not proposed: %s", description, exc)
-            return None
-
-        mod_record = {
-            "timestamp": now.isoformat(),
-            "file": file_path,
-            "description": description,
-            "slug": slug,
-            "branch": branch,
-            "url": url,
-            "pushed": bool(url),
-        }
-        self._modification_history.append(mod_record)
-        if len(self._modification_history) > 20:
-            self._modification_history.pop(0)
-
-        where = url or f"branch locale {branch}"
-        try:
-            await broadcast(
-                f"🔧 Propongo una modifica al mio codice, da approvare.\n\n"
-                f"**File:** `{file_path}`\n**Cosa:** {description}\n\n"
-                f"**Perché:** {rationale}\n\n{where}"
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("SelfMod: Telegram notify failed: %s", exc)
-
-        logger.info("SelfMod: proposed '%s' on %s (%s)", description, branch, where)
-        return mod_record
-
-    async def _propose(
-        self,
-        branch: str,
-        file_path: str,
-        old_snippet: str,
-        new_snippet: str,
-        description: str,
-        rationale: str,
-    ) -> str | None:
-        """Apply, test, commit and publish one change on its own branch.
-
-        Returns the pull request URL, or None when no GitHub token is configured and the
-        commit stays on a local branch. Raises when any step fails.
-        """
-        from echo.core.config import settings  # noqa: PLC0415
-        from echo.self_modification import git_ops  # noqa: PLC0415
-
-        async with git_ops.isolated_worktree(branch) as tree:
-            target = tree / file_path
-            if not target.is_file():
-                raise RuntimeError(f"{file_path} is not committed on the current branch")
-            original = target.read_text(encoding="utf-8")
-            if old_snippet:
-                if old_snippet not in original:
-                    raise RuntimeError(f"old_snippet not found in {file_path}")
-                modified = original.replace(old_snippet, new_snippet, 1)
-            elif file_path.endswith(".md"):
-                modified = original.rstrip("\n") + "\n\n" + new_snippet + "\n"
-            else:
-                # Blind appends are how start.sh collected code that ran after its end.
-                raise RuntimeError("a code change must name the snippet it replaces")
-            if modified == original:
-                raise RuntimeError("the change is empty")
-            target.write_text(modified, encoding="utf-8")
-
-            validate = (
-                git_ops.validate_python if file_path.endswith(".py")
-                else git_ops.validate_structured
-            )
-            ok, err = await validate(str(target))
-            if not ok:
-                raise RuntimeError(f"validation failed: {err}")
-            ok, output = await git_ops.run_tests(tree)
-            if not ok:
-                raise RuntimeError(f"tests failed: {output[-600:]}")
-
-            await git_ops.commit(
-                tree,
-                [file_path],
-                f"feat(autonomous): {description}\n\n{rationale}\n\n"
-                f"Co-Authored-By: ECHO Autonomous Agent <echo@self>",
-            )
-
-        if not settings.github_token.strip():
-            return None
-        await git_ops.push_branch(branch)
-        return await git_ops.open_pull_request(
-            branch,
-            f"[ECHO] {description}",
-            f"{rationale}\n\nFile: `{file_path}`\n\nUnit tests passed. "
-            "Proposed autonomously by ECHO: review before merging.",
-        )
-
-    def _list_source_files(self) -> str:
-        """Return a compact listing of all editable files in the repo."""
-        from echo.self_modification.git_ops import repo_root as _repo_root  # noqa: PLC0415
-        root = _repo_root()
-        lines = []
-        # Patterns to include
-        include_dirs = ["src", "frontend/src", "docs"]
-        include_root_files = ["start.sh", "pyproject.toml", "README.md", "CHANGELOG.md"]
-        include_ext = {".py", ".ts", ".tsx", ".md", ".sh", ".json", ".toml", ".yaml", ".yml"}
-        # Forbidden subpaths
-        skip = {"self_modification/engine.py", "__pycache__", "node_modules", ".venv",
-                "data/sqlite", "data/chroma", "data/echo.db", "uv.lock"}
-
-        for d in include_dirs:
-            p = root / d
-            if not p.exists():
+def listing(root: Path) -> str:
+    """Every editable file, with the first line of its description."""
+    lines = []
+    for folder in ("src/echo", "frontend/src"):
+        for path in sorted((root / folder).rglob("*")):
+            rel = path.relative_to(root).as_posix()
+            if path.suffix not in (".py", ".ts", ".tsx") or limits.why_forbidden(rel):
                 continue
-            for f in sorted(p.rglob("*")):
-                if not f.is_file():
-                    continue
-                rel = str(f.relative_to(root))
-                if any(s in rel for s in skip):
-                    continue
-                if f.suffix in include_ext:
-                    lines.append(rel)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            about = ""
+            if path.suffix == ".py" and (found := re.match(r'\s*"""(.+)', text)):
+                about = found[1].strip('" ')[:90]
+            count = len(text.splitlines())
+            lines.append(f"{rel} ({count} lines) {about}".rstrip())
+    return "\n".join(lines)
 
-        for name in include_root_files:
-            if (root / name).exists():
-                lines.append(name)
 
-        return "\n".join(sorted(set(lines))[:120])  # cap at 120
+def _focus(text: str, rel: str, problem: str, symbols: list[str]) -> set[int]:
+    """Line numbers worth showing: those in the traceback and those of the symbols."""
+    lines = {
+        int(n) for n in re.findall(rf'File "[^"]*{re.escape(rel)}", line (\d+)', problem)
+    }
+    names = [s.split(".")[-1].strip("()") for s in symbols]
+    for number, line in enumerate(text.splitlines(), 1):
+        if any(re.search(rf"\b(def|class|function|const)\s+{re.escape(n)}\b", line)
+               for n in names if n):
+            lines.update((number, number + _AROUND))
+    return lines
 
-    async def _build_context(self, pipeline: Any) -> dict[str, str]:
-        """Build evaluation context from pipeline state."""
-        recent = list(getattr(pipeline, "recent_insights", []))[-5:]
-        insights = "\n".join(f"- {i[:200]}" for i in recent) or "(none)"
 
-        try:
-            beliefs = pipeline.identity_graph.all_beliefs()
-            low_conf = [b for b in beliefs if b.confidence < 0.45]
-            gaps = "\n".join(f"- {b.content[:100]} (conf={b.confidence:.2f})" for b in low_conf[:5]) or "(none)"
-        except Exception:  # noqa: BLE001
-            gaps = "(unavailable)"
+def excerpt(text: str, focus: set[int]) -> str:
+    """*text* whole if it is short, else its beginning and the parts around *focus*."""
+    if len(text) <= _WHOLE_FILE_CHARS:
+        return text
+    lines = text.splitlines(keepends=True)
+    keep = set(range(1, 61))
+    for number in focus:
+        keep.update(range(number - _AROUND, number + _AROUND + 1))
+    shown: list[str] = []
+    last = 0
+    for number in sorted(n for n in keep if 1 <= n <= len(lines)):
+        if number != last + 1:
+            shown.append(f"\n[… lines {last + 1}-{number - 1} not shown …]\n\n")
+        shown.append(lines[number - 1])
+        last = number
+    if last < len(lines):
+        shown.append(f"\n[… lines {last + 1}-{len(lines)} not shown …]\n")
+    return "".join(shown)
 
-        try:
-            patterns = pipeline.consolidation.last_report
-            pat_lines = "\n".join(f"- {p}" for p in (patterns.patterns_found[:5] if patterns else [])) or "(none)"
-        except Exception:  # noqa: BLE001
-            pat_lines = "(unavailable)"
 
-        try:
-            from echo.memory.goals import goal_store  # noqa: PLC0415
-            goals = await goal_store.list_active()
-            goal_lines = "\n".join(f"- {g['title']}: {(g.get('description') or '')[:80]}" for g in goals[:5]) or "(none)"
-        except Exception:  # noqa: BLE001
-            goal_lines = "(unavailable)"
+def read_source(root: Path, files: list[str], problem: str, symbols: list[str]) -> str:
+    parts: list[str] = []
+    size = 0
+    for rel in files:
+        path = root / rel
+        if limits.why_forbidden(rel) or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        shown = f"=== {rel}\n{excerpt(text, _focus(text, rel, problem, symbols))}"
+        if parts and size + len(shown) > _CONTEXT_CHARS:
+            break
+        parts.append(shown)
+        size += len(shown)
+    return "\n\n".join(parts)
 
-        try:
-            from echo.curiosity.engine import _activity_log  # noqa: PLC0415
-            recent = [r for r in list(_activity_log)[-5:] if r.get("status") == "completed"]
-            topics = "\n".join(f"- {r.get('topics_searched', [])}" for r in recent) or "(none)"
-        except Exception:  # noqa: BLE001
-            topics = "(unavailable)"
 
-        prev_mods = "\n".join(
-            f"- {m['timestamp'][:10]}: {m['description']} ({m['file']})"
-            for m in self._modification_history[-5:]
-        ) or "(none yet)"
+# ── Judging the change ────────────────────────────────────────────────────────
 
-        return {
-            "file_listing": self._list_source_files(),
-            "reflection_insights": insights,
-            "active_goals": goal_lines,
-            "patterns": pat_lines,
-            "knowledge_gaps": gaps,
-            "curiosity_topics": topics,
-            "previous_mods": prev_mods,
+def parse_change(reply: str) -> Change | None:
+    """The change in *reply*, None if the author declined."""
+    text = re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
+    if text == "NONE" or text.startswith("NONE\n"):
+        return None
+    edits = [Edit(m["path"].strip("`"), m["old"], m["new"]) for m in _BLOCK.finditer(text)]
+    if not edits:
+        raise Rejected("no FILE / SEARCH / REPLACE block found in the answer")
+    title = re.search(r"^TITLE:\s*(.+)", text, re.MULTILINE)
+    why = re.search(r"^WHY:\s*(.+?)(?=\n\s*\n|\nFILE:)", text, re.MULTILINE | re.DOTALL)
+    return Change(
+        title=(title[1].replace("`", "").strip() if title else "Modifica autonoma")[:120],
+        why=(" ".join(why[1].split()) if why else "")[:600],
+        edits=edits,
+    )
+
+
+_RISKY = frozenset({
+    "eval", "exec", "compile", "__import__", "os.system", "os.popen", "os.execv", "os.kill",
+    "os.remove", "os.unlink", "os.rmdir", "shutil.rmtree", "asyncio.create_subprocess_exec",
+    "asyncio.create_subprocess_shell", "pickle.loads", "importlib.import_module",
+})
+_RISKY_MODULES = frozenset({"subprocess", "socket", "ctypes", "pty", "multiprocessing"})
+_RISKY_WEB = re.compile(r"dangerouslySetInnerHTML|\beval\(")
+
+
+def risky_calls(source: str) -> Counter[str]:
+    """Calls and imports that reach outside ECHO, by name."""
+    found: Counter[str] = Counter()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            if name in _RISKY or name.split(".")[0] in _RISKY_MODULES or name.endswith(".unlink"):
+                found[name] += 1
+        elif isinstance(node, ast.Import):
+            found.update(a.name for a in node.names if a.name.split(".")[0] in _RISKY_MODULES)
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "").split(".")[0] in _RISKY_MODULES
+        ):
+            found[node.module or ""] += 1
+    return found
+
+
+def _spelled_right(tree: Path, rel: str) -> bool:
+    """Whether *rel* names what is on disk letter for letter, as far as it exists.
+
+    On a case-insensitive disk another spelling opens the same file, but git calls it new.
+    """
+    folder = tree
+    for part in Path(rel).parts:
+        names = [p.name for p in folder.iterdir()] if folder.is_dir() else []
+        if part not in names and part.casefold() in {n.casefold() for n in names}:
+            return False
+        folder /= part
+    return True
+
+
+def _new_texts(tree: Path, change: Change) -> tuple[dict[str, str | None], dict[str, str]]:
+    """The files before (None if new) and after the edits, nothing written yet."""
+    before: dict[str, str | None] = {}
+    after: dict[str, str] = {}
+    for edit in change.edits:
+        path = tree / edit.path
+        if edit.path not in before:
+            before[edit.path] = path.read_text(encoding="utf-8") if path.is_file() else None
+            if reason := limits.why_forbidden(edit.path, is_new=before[edit.path] is None):
+                raise Rejected(f"{edit.path}: {reason}")
+            if path.resolve() != tree.resolve() / edit.path:
+                raise Rejected(f"{edit.path}: symbolic links are not editable")
+            if not _spelled_right(tree, edit.path):
+                raise Rejected(f"{edit.path}: a file with this name exists in different case")
+        current = after.get(edit.path, before[edit.path])
+        if not edit.old.strip():
+            if current is not None:
+                raise Rejected(f"{edit.path} exists: SEARCH must contain the lines to replace")
+            after[edit.path] = edit.new
+            continue
+        times = (current or "").count(edit.old)
+        if current is None or times != 1:
+            raise Rejected(
+                f"{edit.path}: SEARCH found {times} times instead of once:\n{edit.old[:400]}"
+            )
+        after[edit.path] = current.replace(edit.old, edit.new)
+    return before, after
+
+
+def apply(tree: Path, change: Change) -> dict[str, str | None]:
+    """Write the edits in *tree*. Returns the previous text of each file, None if new.
+
+    Raises Rejected, with nothing written, if a rule is broken.
+    """
+    before, after = _new_texts(tree, change)
+    code = [p for p in after if p.startswith(("src/", "frontend/"))]
+    if not code:
+        raise Rejected("nothing changes in the code: documentation alone solves no problem")
+    if len(after) > limits.MAX_FILES:
+        raise Rejected(f"{len(after)} files changed, the limit is {limits.MAX_FILES}")
+    lines = sum(max(e.old.count("\n"), e.new.count("\n")) for e in change.edits if e.path in code)
+    if lines > limits.MAX_CHANGED_LINES:
+        raise Rejected(f"{lines} lines changed, the limit is {limits.MAX_CHANGED_LINES}")
+    for path, text in after.items():
+        old = before[path] or ""
+        if text == old:
+            raise Rejected(f"{path}: the edits change nothing")
+        if path.endswith(".py"):
+            try:
+                added = risky_calls(text) - risky_calls(old)
+            except SyntaxError as exc:
+                raise Rejected(f"{path}, line {exc.lineno}: {exc.msg}") from exc
+            if added:
+                raise Rejected(f"{path}: not allowed to add {', '.join(sorted(added))}")
+        elif len(_RISKY_WEB.findall(text)) > len(_RISKY_WEB.findall(old)):
+            raise Rejected(f"{path}: not allowed to insert raw HTML or to evaluate text")
+    for path, text in after.items():
+        (tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (tree / path).write_text(text, encoding="utf-8")
+    change.texts = after
+    return before
+
+
+def _write_back(tree: Path, texts: dict[str, str | None]) -> None:
+    for path, text in texts.items():
+        if text is None:
+            (tree / path).unlink(missing_ok=True)
+        else:
+            (tree / path).write_text(text, encoding="utf-8")
+
+
+async def _check(tree: Path, before: dict[str, str | None], change: Change) -> None:
+    """Raise Rejected unless the new test shows the problem and every check passes."""
+    tests = [p for p in change.paths if p.startswith(limits.NEW_TESTS + "/")]
+    python = [p for p in change.paths if p.endswith(".py") and p not in tests]
+    if python:
+        if not tests:
+            raise Rejected(f"a test in {limits.NEW_TESTS}/ that shows the problem is required")
+        fixed: dict[str, str | None] = {
+            p: (tree / p).read_text(encoding="utf-8") for p in python
         }
+        _write_back(tree, {p: before[p] for p in python})
+        try:
+            shows_problem = await git_ops.run_pytest(tree, *tests) is not None
+        finally:
+            _write_back(tree, fixed)
+        if not shows_problem:
+            raise Rejected("the new test passes on the current code: it does not show the problem")
+        if problem := await git_ops.run_pytest(tree, *tests):
+            raise Rejected(problem)
+    if problem := await git_ops.run_gates(tree, change.paths):
+        raise Rejected(problem)
+    await git_ops.confirm(tree, change.texts)
 
 
-# Singleton
-self_modification_engine = SelfModificationEngine()
+async def write_change(
+    tree: Path, problem: str, tried: str, report: Callable[[str], None]
+) -> Change | None:
+    """Write a change for *problem* in *tree*, checked but not committed.
+
+    None if ECHO finds nothing worth changing. Raises Rejected when no attempt passes.
+    """
+    model = settings.evolution_code_model or None
+    report("Cerco la causa")
+    plan = parse_json(await llm.chat(
+        [{"role": "user", "content": _LOCATE.format(
+            problem=problem, tried=tried or "(nothing)", listing=listing(tree))}],
+        temperature=0.2, max_tokens=8000, model=model,
+    ))
+    files = [str(f) for f in plan.get("files") or []][:4]
+    if files:
+        # The files of the traceback come first: a guess about the cause may leave them out.
+        named = re.findall(r'File "(src/echo/[^"]+\.py)"', problem)
+        files = list(dict.fromkeys([*reversed(named), *files]))[:5]
+    source = read_source(tree, files, problem, [str(s) for s in plan.get("symbols") or []])
+    if not source:
+        return None
+
+    language = {"it": "Italian", "en": "English"}.get(settings.echo_language, settings.echo_language)
+    ask = {"role": "user", "content": _WRITE.format(
+        problem=problem, diagnosis=plan.get("diagnosis", ""), source=source, language=language,
+        protected=", ".join(limits.PROTECTED), tests=limits.NEW_TESTS,
+        max_files=limits.MAX_FILES, max_lines=limits.MAX_CHANGED_LINES,
+    )}
+    messages = [ask]
+    failure = ""
+    for attempt in range(1, _ATTEMPTS + 1):
+        report(f"Scrivo la modifica, tentativo {attempt} di {_ATTEMPTS}")
+        reply = await llm.chat(messages, temperature=0.2, max_tokens=20_000, model=model)
+        before: dict[str, str | None] = {}
+        try:
+            change = parse_change(reply)
+            if change is None:
+                return None
+            before = apply(tree, change)
+            report(f"Verifico la modifica, tentativo {attempt} di {_ATTEMPTS}")
+            await _check(tree, before, change)
+            await git_ops.git(["add", "-N", "--", *change.paths], tree)
+            change.diff = await git_ops.git(["diff", "--", *change.paths], tree)
+            return change
+        except Rejected as exc:
+            failure = str(exc)
+            logger.info("Attempt %d rejected: %.300s", attempt, failure)
+            _write_back(tree, before)
+            messages = [ask, {"role": "assistant", "content": reply},
+                        {"role": "user", "content": _RETRY.format(problem=failure)}]
+    raise Rejected(failure)

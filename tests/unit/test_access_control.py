@@ -11,8 +11,6 @@ import pytest
 from echo.api.security import check_access
 from echo.core.config import settings
 from echo.core.subprocess_env import child_env
-from echo.self_modification import git_ops
-from echo.self_modification.engine import SelfModificationEngine
 
 
 def scope(path="/api/state", client="127.0.0.1", host="localhost:8000", kind="http", **extra):
@@ -70,81 +68,40 @@ def test_child_processes_get_only_named_secrets(monkeypatch):
 
 
 @pytest.fixture
-def workspace(monkeypatch):
+def workspace():
     path = Path(__file__).parents[2] / "scripts" / "mcp_echo_workspace.py"
     spec = importlib.util.spec_from_file_location("ws_server", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "_SELF_MODIFICATION", False)
     return module
 
 
-def test_workspace_only_writes_notes_by_default(workspace, monkeypatch):
+def test_the_chat_only_writes_notes(workspace):
     assert workspace._check_write_allowed("notes/self_growth.md") is None
-    assert "disabled" in workspace._check_write_allowed("src/echo/main.py")
-    monkeypatch.setattr(workspace, "_SELF_MODIFICATION", True)
-    assert workspace._check_write_allowed("src/echo/main.py") is None
-    for path in (".env", "./.env", "notes/../.env", ".git/hooks/pre-commit", "../x"):
+    for path in ("src/echo/main.py", "scripts/echo_guard.py", "data/evolution/request.json",
+                 "notes/../src/echo/main.py", ".env", "./.env", "notes/../.env", "../x"):
         assert workspace._check_write_allowed(path)
+
+
+def test_the_evaluation_cases_do_not_leak_through_git(workspace):
+    root = Path(__file__).parents[2]
+    if not (root / ".git").exists():
+        pytest.skip("not a git checkout")
+    cases = (root / "src" / "echo" / "evaluation" / "cases.json").read_text(encoding="utf-8")
+    said = [line.strip() for line in cases.splitlines() if '"say":' in line]
+    assert said
+    for args in (["show", ":/evaluation"], ["log", "-p", "-3", "--", ":/src/echo"],
+                 ["log", "--oneline", "-2", "README.md"], ["show", "HEAD:README.md"]):
+        done = subprocess.run(["git", *workspace._without_private(args)], cwd=root,
+                              capture_output=True, text=True)
+        assert "bad revision" not in done.stderr
+        assert not [line for line in said if line in done.stdout]
 
 
 def test_workspace_never_reads_secrets_or_writes_git(workspace):
     assert workspace._check_read_allowed(workspace._safe_path("notes/../.env"))
     assert workspace._check_read_allowed(workspace._safe_path("README.md")) is None
     assert workspace._check_git_allowed(["status"]) is None
-    for args in (["push"], ["commit"], ["-c", "x=y", "status"], ["diff", "--output=a"], []):
+    for args in (["push"], ["commit"], ["-c", "x=y", "status"], ["diff", "--output=a"], [],
+                 ["show", "HEAD:src/echo/evaluation/cases.json"]):
         assert workspace._check_git_allowed(args)
-
-
-async def test_self_modification_is_off_by_default():
-    engine = SelfModificationEngine()
-    engine.reset_cooldown()
-    assert settings.self_modification_enabled is False
-    assert await engine.evaluate_and_modify(object()) is None
-
-
-@pytest.fixture
-def repo(tmp_path, monkeypatch):
-    def git(*args):
-        return subprocess.run(
-            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
-            cwd=tmp_path, check=True, capture_output=True, text=True,
-        ).stdout.strip()
-
-    git("init", "-b", "main")
-    git("config", "user.name", "t")
-    git("config", "user.email", "t@t")
-    (tmp_path / "a.py").write_text("x = 1\n")
-    git("add", ".")
-    git("commit", "-m", "init")
-    monkeypatch.setattr(git_ops, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(git_ops._run, "__defaults__", (tmp_path, None))
-    monkeypatch.setattr(settings, "github_token", "")
-    return tmp_path, git
-
-
-@pytest.mark.parametrize("passed", [True, False])
-async def test_a_change_lands_on_its_own_branch_only_if_tests_pass(repo, monkeypatch, passed):
-    path, git = repo
-
-    async def tests(_tree):
-        return passed, "boom"
-
-    monkeypatch.setattr(git_ops, "run_tests", tests)
-    change = SelfModificationEngine()._propose("echo/auto/x", "a.py", "x = 1", "x = 2", "d", "r")
-    if passed:
-        assert await change is None
-        assert git("show", "echo/auto/x:a.py") == "x = 2"
-    else:
-        with pytest.raises(RuntimeError, match="tests failed"):
-            await change
-        assert git("branch", "--list", "echo/*") == ""
-    assert (path / "a.py").read_text() == "x = 1\n"
-    assert git("branch", "--show-current") == "main"
-    assert git("status", "--short") == ""
-
-
-def test_github_remote_parsing():
-    for url in ("https://github.com/a/b-c.git", "git@github.com:a/b-c.git", "https://github.com/a/b-c"):
-        assert git_ops.parse_github_repo(url) == "a/b-c"
-    assert git_ops.parse_github_repo("https://example.com/a/b") is None

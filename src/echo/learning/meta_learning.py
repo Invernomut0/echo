@@ -140,6 +140,9 @@ class MetaLearningEngine:
         async with factory() as session:
             stmt = (
                 select(MetaLearningRow)
+                # Exactly 0.5 is the placeholder older versions stored when no
+                # prediction had been made.
+                .where(MetaLearningRow.prediction_error != 0.5)
                 .order_by(MetaLearningRow.timestamp.desc())
                 .limit(_WINDOW_SIZE)
             )

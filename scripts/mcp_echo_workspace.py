@@ -15,33 +15,24 @@ Absolute paths outside the repo are rejected.
 """
 
 import asyncio
-import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).parent.parent.resolve()
-# Safety: these paths cannot be modified
-_WRITE_FORBIDDEN = {
-    ".env",
-    "data/sqlite",
-    "data/chroma",
-    "src/echo/self_modification/engine.py",
-    "uv.lock",
-    "frontend/node_modules",
-}
-
-
-# Reading these would put secrets or private data into the model's context.
-_READ_FORBIDDEN = (".git", "data/sqlite", "data/chroma")
-# Without self-modification ECHO may keep notes but not touch its own code.
-_SELF_MODIFICATION = os.environ.get("ECHO_SELF_MODIFICATION_ENABLED", "").lower() == "true"
-_ALWAYS_WRITABLE = "notes"
+# Notes are all the chat may write. Changes to the code go through echo.evolution, which
+# tests them on a copy and can take them back; a write from here would skip all of that.
+_WRITABLE = "notes"
+# Reading these would put secrets or private data into the model's context, or show ECHO
+# the questions it is measured with.
+_READ_FORBIDDEN = (".git", "data/sqlite", "data/chroma", "src/echo/evaluation/cases.json")
 _GIT_READ_ONLY = {"status", "diff", "log", "show"}
 
 
 def _is_under(rel: str, parent: str) -> bool:
+    # On macOS another spelling of the same name opens the same file.
+    rel, parent = rel.casefold(), parent.casefold()
     return rel == parent or rel.startswith(parent + "/")
 
 
@@ -74,14 +65,10 @@ def _check_write_allowed(rel: str) -> str | None:
     if isinstance(p, str):
         return p
     real = p.relative_to(_REPO_ROOT).as_posix()
-    if _is_secret(real) or _is_under(real, ".git") or any(
-        _is_under(real, f) for f in _WRITE_FORBIDDEN
-    ):
-        return f"Error: '{rel}' is protected and cannot be modified"
-    if not _SELF_MODIFICATION and not _is_under(real, _ALWAYS_WRITABLE):
+    if _is_secret(real) or not _is_under(real, _WRITABLE):
         return (
-            f"Error: self-modification is disabled, so only {_ALWAYS_WRITABLE}/ is writable. "
-            "Tell the user what you would change instead."
+            f"Error: only {_WRITABLE}/ is writable from the conversation. To change your own "
+            "code or settings use echo__evolution_suggest: you will work on it when idle."
         )
     return None
 
@@ -92,7 +79,16 @@ def _check_git_allowed(args: list[str]) -> str | None:
         return f"Error: only read-only git commands are allowed: {', '.join(sorted(_GIT_READ_ONLY))}"
     if any(a.startswith(("--output", "--ext-diff", "--textconv", "--no-index")) for a in args):
         return "Error: this git option is not allowed"
+    if any("evaluation" in a.casefold() for a in args):
+        return "Error: the evaluation cases are private"
     return None
+
+
+def _without_private(args: list[str]) -> list[str]:
+    """*args* with the evaluation cases left out of diffs and patches."""
+    if args[0] == "status":
+        return args
+    return [*args, ":(exclude,icase)src/echo/evaluation"]
 
 
 def _write_with_validation(p: Path, rel: str, new_content: str, original: str | None) -> str:
@@ -317,7 +313,7 @@ def main() -> None:
                 return text(err)
             try:
                 result = subprocess.run(
-                    ["git", "--no-pager", *args],
+                    ["git", "--no-pager", *_without_private(args)],
                     cwd=str(_REPO_ROOT),
                     capture_output=True,
                     text=True,

@@ -40,6 +40,8 @@ class TurnMetricRow(Base):
     prediction_error: Mapped[float | None]
     rating: Mapped[int | None]  # user feedback: 1 or -1
     error: Mapped[str | None]
+    question: Mapped[str] = mapped_column(server_default="")  # start of both texts, so a
+    answer: Mapped[str] = mapped_column(server_default="")  # vote can be understood later
 
 
 @dataclass
@@ -61,6 +63,8 @@ class TurnMetrics:
     wiki_pages: int = 0
     prediction_error: float | None = None
     error: str | None = None
+    question: str = ""
+    answer: str = ""
 
     async def save(self) -> None:
         """Insert or update this turn, leaving the user's rating alone."""
@@ -99,6 +103,21 @@ def record_llm_call(prompt_tokens: int, completion_tokens: int) -> None:
         turn.followup_calls += 1
     turn.prompt_tokens += prompt_tokens
     turn.completion_tokens += completion_tokens
+
+
+async def get(interaction_id: str) -> TurnMetricRow | None:
+    async with get_session_factory()() as session:
+        return await session.get(TurnMetricRow, interaction_id)
+
+
+async def recent(since: datetime, until: datetime | None = None) -> Sequence[TurnMetricRow]:
+    """Turns started after *since*, oldest first."""
+    query = select(TurnMetricRow).where(TurnMetricRow.created_at >= since.isoformat())
+    if until is not None:
+        query = query.where(TurnMetricRow.created_at < until.isoformat())
+    async with get_session_factory()() as session:
+        rows = await session.execute(query.order_by(TurnMetricRow.created_at))
+        return rows.scalars().all()
 
 
 async def rate(interaction_id: str, rating: int | None) -> bool:

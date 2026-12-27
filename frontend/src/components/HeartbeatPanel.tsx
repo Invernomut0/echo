@@ -3,7 +3,7 @@ import { apiFetch } from '../api'
 
 interface HeartbeatEvent {
   id: string
-  type: 'light' | 'deep' | 'curiosity' | 'initiative' | 'cron' | 'proactive' | 'selfmod' | 'wiki_sync'
+  type: 'light' | 'deep' | 'curiosity' | 'initiative' | 'cron' | 'proactive' | 'evolution' | 'wiki_sync'
   timestamp: string
   actions: Record<string, unknown>
 }
@@ -15,7 +15,7 @@ const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> 
   initiative: { label: 'Iniziativa', color: '#0aac23', bg: 'rgba(10,172,35,0.12)' },
   cron:       { label: 'Pianificata',       color: '#338ced', bg: 'rgba(56,189,248,0.12)' },
   proactive:  { label: 'Contatto', color: '#e24d8b', bg: 'rgba(236,72,153,0.12)' },
-  selfmod:    { label: 'Codice',  color: '#e76624', bg: 'rgba(249,115,22,0.12)' },
+  evolution:  { label: 'Evoluzione', color: '#7cb8f7', bg: 'rgba(124,184,247,0.12)' },
   wiki_sync:  { label: 'Wiki',    color: '#9887ef', bg: 'rgba(152,135,239,0.12)' },
 }
 
@@ -95,7 +95,9 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
         </span>
         {/* summary pills inline */}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <ActionPills actions={ev.actions} />
+          {ev.type === 'evolution'
+            ? <span style={{ fontSize: 13 }} title={String(ev.actions.reason ?? '')}>{String(ev.actions.title ?? '')}</span>
+            : <ActionPills actions={ev.actions} />}
         </div>
         {/* expand chevron */}
         <span style={{ color: '#8c8c97', fontSize: 12, flexShrink: 0 }}>

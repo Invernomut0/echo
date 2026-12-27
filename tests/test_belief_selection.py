@@ -18,10 +18,10 @@ from __future__ import annotations
 import pytest
 
 from echo.agents.orchestrator import (
-    _MAX_BELIEFS_IN_PROMPT,
     _MAX_PINNED_BELIEFS,
     _fmt_beliefs,
 )
+from echo.core.config import settings
 from echo.core.types import IdentityBelief
 
 
@@ -96,7 +96,7 @@ class TestRelevanceRanking:
     def test_relevant_belief_beats_higher_confidence_noise(self) -> None:
         beliefs = [
             IdentityBelief(content=f"Unrelated conviction {i}", confidence=0.99)
-            for i in range(_MAX_BELIEFS_IN_PROMPT + 5)
+            for i in range(settings.beliefs_in_prompt + 5)
         ]
         beliefs.append(
             IdentityBelief(content="Recursion is best explained with base cases", confidence=0.35)
@@ -112,7 +112,7 @@ class TestRelevanceRanking:
 class TestCapsAndEdges:
     def test_total_cap_is_respected(self, saturated_graph: list[IdentityBelief]) -> None:
         rendered = _fmt_beliefs({"beliefs": saturated_graph}, "ciao")
-        assert len(rendered.splitlines()) <= _MAX_BELIEFS_IN_PROMPT
+        assert len(rendered.splitlines()) <= settings.beliefs_in_prompt
 
     def test_pinned_cannot_starve_the_rest(self) -> None:
         """A graph full of user facts must still leave room for other beliefs."""

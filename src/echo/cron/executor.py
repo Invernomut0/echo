@@ -13,7 +13,6 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from echo.core.config import settings
 from echo.cron.models import TaskType
 
 if TYPE_CHECKING:
@@ -56,12 +55,11 @@ async def _exec_reflection(config: dict[str, Any], pipeline: CognitivePipeline) 
     """Trigger a manual reflection cycle.
 
     config keys (all optional):
-      trigger_input: str — synthetic "input" passed to the reflection engine.
+      prompt (or trigger_input): str — what to reflect on.
         Defaults to a generic introspection prompt.
     """
-    trigger_input = config.get(
-        "trigger_input",
-        "Cron-triggered introspection: review recent experiences and update beliefs.",
+    trigger_input = config.get("prompt") or config.get("trigger_input") or (
+        "Cron-triggered introspection: review recent experiences and update beliefs."
     )
 
     recent_mems = await pipeline.episodic.get_recent(n=config.get("memory_limit", 5))
@@ -260,41 +258,9 @@ async def _exec_self_modification(
     config: dict[str, Any],
     pipeline: CognitivePipeline,
 ) -> dict[str, Any]:
-    """Run SelfModificationEngine — ECHO improves its own codebase.
+    """Start a trial of :mod:`echo.evolution`. It goes on in the background."""
+    from echo.evolution.engine import evolution  # noqa: PLC0415
 
-    The engine:
-    1. Snapshots internal state (drives, goals, knowledge gaps)
-    2. Asks LLM to identify one small improvement
-    3. Applies it in a temporary worktree on its own branch
-    4. Runs the unit tests and discards the change if they fail
-    5. Opens a draft pull request and notifies via Telegram
-
-    config keys (all optional):
-      cooldown_override: bool — bypass 6h cooldown (for manual triggers)
-    """
-    from echo.self_modification.engine import self_modification_engine  # noqa: PLC0415
-
-    if not settings.self_modification_enabled:
-        return {"status": "skipped", "reason": "self-modification is disabled"}
-
-    if config.get("cooldown_override"):
-        # Assigning 0.0 no longer expires the cooldown now that _last_modified is
-        # seeded from the monotonic clock instead of a zero sentinel.
-        self_modification_engine.reset_cooldown()
-
-    mod = await self_modification_engine.evaluate_and_modify(pipeline)
-
-    if mod is None:
-        return {
-            "status": "skipped",
-            "reason": "no modification warranted or cooldown active",
-        }
-
-    return {
-        "status": "ok",
-        "file": mod.get("file", ""),
-        "description": mod.get("description", ""),
-        "pushed": mod.get("pushed", False),
-        "url": mod.get("url"),
-        "slug": mod.get("slug", ""),
-    }
+    if reason := await evolution.blocked():
+        return {"status": "skipped", "reason": reason}
+    return {"status": "ok" if evolution.start() else "skipped"}

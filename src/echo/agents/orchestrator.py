@@ -47,10 +47,8 @@ _CAPABILITY_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Total beliefs rendered into the prompt, and how many of those slots pinned
-# beliefs may claim. The pinned sub-cap stops a graph full of user facts from
+# How many of the ``beliefs_in_prompt`` slots pinned beliefs may claim. The cap stops a graph full of user facts from
 # squeezing out everything else.
-_MAX_BELIEFS_IN_PROMPT: int = 20
 _MAX_PINNED_BELIEFS: int = 8
 
 # Pinned beliefs are admitted at a lower floor: being about the user or about
@@ -216,14 +214,18 @@ def _plan_agents(text: str, meta_state: MetaState) -> frozenset[str]:
     words = len(text.split())
     signals = _matched_signals(text)
     if settings.agent_routing == "auto":
-        is_complex = selected is None or (signals >= 2 and words >= 10) or (signals and words >= 20)
+        is_complex = (
+            selected is None
+            or (signals >= 2 and words >= settings.agent_min_words_mixed)
+            or (signals and words >= settings.agent_min_words)
+        )
         if not is_complex:
             return frozenset()
     if selected is None:
-        # Long request: the three agents plasticity currently favours.
+        # Long request: the agents plasticity currently favours.
         weights = meta_state.agent_weights
         ranked = sorted(_ALL_ROLES, key=lambda r: (-weights.get(r, 1.0), r))
-        selected = frozenset(ranked[:3])
+        selected = frozenset(ranked[:settings.max_agents])
     return selected
 
 
@@ -278,6 +280,9 @@ Retrieved long-term memories (most relevant to this conversation):
 LLM Wiki — structured knowledge base (ALWAYS use this when answering questions about loaded documents, architecture, or specific topics):
 {wiki}
 
+What is on my mind right now (it may colour the answer; mention it only if it helps):
+{in_mind}
+
 Internal deliberations from cognitive agents:
 {deliberations}
 
@@ -313,9 +318,15 @@ def identity_system() -> str:
     system = _SYNTHESIS_SYSTEM
     try:
         from echo.calibration.harness import harness  # noqa: PLC0415
+        from echo.evolution.charter import charter  # noqa: PLC0415
         from echo.self_model.metacognition import metacognitive_model  # noqa: PLC0415
 
-        for block in (metacognitive_model.get_system_prompt_block(), harness.prompt_block()):
+        for block in (
+            charter.prompt_block(),
+            metacognitive_model.get_system_prompt_block(),
+            harness.prompt_block(),
+            settings.answer_guidance and f"MY OWN ADVICE FOR ANSWERING:\n{settings.answer_guidance}",
+        ):
             if block:
                 system += "\n\n" + block
     except Exception:  # noqa: BLE001
@@ -403,8 +414,8 @@ def _build_synthesis_system() -> str:
 
 def _trim_history(
     history: list[dict[str, str]],
-    max_turns: int = 6,
-    max_content_chars: int = 400,
+    max_turns: int | None = None,
+    max_content_chars: int | None = None,
 ) -> list[dict[str, str]]:
     """Trim conversation history to fit within context window.
 
@@ -416,6 +427,8 @@ def _trim_history(
     - Keeps the last ``max_turns`` messages and truncates each to
       ``max_content_chars``.
     """
+    max_turns = max_turns or settings.history_messages
+    max_content_chars = max_content_chars or settings.history_chars
     cleaned: list[dict[str, str]] = []
     for msg in history:
         content = msg.get("content", "")
@@ -454,6 +467,12 @@ def _fmt_memories(context: dict[str, Any] | None) -> str:
     for i, e in enumerate(entries[:limit], 1):
         lines.append(f"{i}. {e.content[:300]}")
     return "\n".join(lines)
+
+
+def _fmt_in_mind(context: dict[str, Any] | None) -> str:
+    """The most salient workspace items that are not memories."""
+    items = ((context or {}).get("in_mind") or [])[:settings.workspace_in_answer]
+    return "\n".join(f"- {item[:240]}" for item in items) or "(nothing in particular)"
 
 
 def _fmt_wiki(context: dict[str, Any] | None) -> str:
@@ -515,9 +534,9 @@ def _fmt_beliefs(context: dict[str, Any] | None, user_input: str = "") -> str:
 
     selected = pinned[:_MAX_PINNED_BELIEFS]
     for bucket in (relevant, fill):
-        if len(selected) >= _MAX_BELIEFS_IN_PROMPT:
+        if len(selected) >= settings.beliefs_in_prompt:
             break
-        selected.extend(bucket[: _MAX_BELIEFS_IN_PROMPT - len(selected)])
+        selected.extend(bucket[: settings.beliefs_in_prompt - len(selected)])
 
     lines = [f"- {b.content} (confidence={_conf(b):.2f})" for b in selected]
     return "\n".join(lines) if lines else "(none)"
@@ -542,6 +561,7 @@ def _render_synthesis(
         beliefs=_fmt_beliefs(context, user_input),
         memories=_fmt_memories(context),
         wiki=_fmt_wiki(context),
+        in_mind=_fmt_in_mind(context),
         deliberations=deliberations,
     )
 
@@ -647,7 +667,9 @@ class Orchestrator:
                 "content": _render_synthesis(user_input, context, ""),
             })
             async for delta in llm.stream_chat_with_tools(
-                messages, temperature=0.7, max_tokens=settings.llm_max_tokens_synthesis
+                messages,
+                temperature=settings.synthesis_temperature,
+                max_tokens=settings.llm_max_tokens_synthesis,
             ):
                 yield delta
             return
@@ -681,6 +703,8 @@ class Orchestrator:
             "content": _render_synthesis(user_input, context, deliberations),
         })
         async for delta in llm.stream_chat_with_tools(
-            messages, temperature=0.7, max_tokens=settings.llm_max_tokens_synthesis
+            messages,
+            temperature=settings.synthesis_temperature,
+            max_tokens=settings.llm_max_tokens_synthesis,
         ):
             yield delta

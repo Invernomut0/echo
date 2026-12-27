@@ -391,6 +391,9 @@ async def save_config(payload: ConfigPayload, request: Request) -> dict:
 
     # Hot-reload the singleton so subsequent API calls see new values
     _reload_settings()
+    from echo.evolution import params  # noqa: PLC0415
+
+    await params.reload_configuration()
     telegram_runtime = await _apply_telegram_bridge_runtime(request)
 
     return {"ok": True, "telegram_runtime": telegram_runtime}

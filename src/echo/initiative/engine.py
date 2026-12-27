@@ -74,6 +74,7 @@ class InitiativeRow(Base):
     quality_score = Column(Integer, default=0)  # 0-100
     delivered = Column(String, default="false")  # true/false
     delivery_channel = Column(String, default="telegram")
+    ref = Column(String, default="", server_default="")  # what it is about, to send it once
 
 
 # ---------------------------------------------------------------------------
@@ -332,10 +333,8 @@ Respond with JSON:
                 action_count = len(done_actions)
                 if action_count in (3, 5, 8):
                     # Check if we already notified for this milestone
-                    already_notified = await self._was_notified(
-                        goal["id"], f"milestone_{action_count}"
-                    )
-                    if already_notified:
+                    ref = f"{goal['id']}:{action_count}"
+                    if await self._was_notified(ref):
                         continue
 
                     milestone = {
@@ -347,8 +346,7 @@ Respond with JSON:
                         ),
                         "quality": 0.75,
                         "topic": goal["title"],
-                        "goal_id": goal["id"],
-                        "milestone": action_count,
+                        "ref": ref,
                     }
 
                     await self._deliver(milestone)
@@ -451,8 +449,7 @@ Respond with JSON: {{"reflection": "...", "share_worthy": true/false}}
 
         # Send via Telegram
         try:
-            await self._send_telegram(message)
-            initiative["delivered"] = True
+            initiative["delivered"] = await self._send_telegram(message) > 0
             logger.info(
                 "Initiative delivered [%s]: %s",
                 initiative["type"],
@@ -477,15 +474,17 @@ Respond with JSON: {{"reflection": "...", "share_worthy": true/false}}
         except Exception:  # noqa: BLE001
             logger.warning("Ignored a failure in deliver", exc_info=True)
 
-    async def _send_telegram(self, text: str) -> None:
-        """Send a message via the centralised broadcast helper."""
+    async def _send_telegram(self, text: str) -> int:
+        """Send a message via the centralised broadcast helper. Returns how many got it."""
         try:
             from echo.integrations.telegram_send import broadcast  # noqa: PLC0415
             sent = await broadcast(text)
             if sent == 0:
                 logger.debug("Telegram broadcast sent 0 chats (disabled or no chat_ids)")
+            return sent
         except Exception as exc:  # noqa: BLE001
             logger.warning("Initiative Telegram send failed: %s", exc)
+            return 0
 
     async def _load_recent_sent(self, limit: int = 5) -> list[str]:
         """Load the content of recently delivered initiatives from DB."""
@@ -494,7 +493,6 @@ Respond with JSON: {{"reflection": "...", "share_worthy": true/false}}
             async with factory() as session:
                 result = await session.execute(
                     select(InitiativeRow.content)
-                    .where(InitiativeRow.delivered == "true")
                     .order_by(InitiativeRow.timestamp.desc())
                     .limit(limit)
                 )
@@ -523,19 +521,17 @@ Respond with JSON: {{"reflection": "...", "share_worthy": true/false}}
                 content=initiative["content"][:2000],
                 quality_score=int(initiative.get("quality", 0.5) * 100),
                 delivered="true" if initiative.get("delivered") else "false",
+                ref=initiative.get("ref", ""),
             )
             session.add(row)
             await session.commit()
 
-    async def _was_notified(self, goal_id: str, milestone_key: str) -> bool:
-        """Check if we already sent a notification for this goal+milestone."""
+    async def _was_notified(self, ref: str) -> bool:
+        """Whether something with this ``ref`` was already sent."""
         factory = get_session_factory()
         async with factory() as session:
             stmt = (
-                select(InitiativeRow)
-                .where(InitiativeRow.initiative_type == "milestone")
-                .where(InitiativeRow.content.contains(goal_id[:8]))
-                .where(InitiativeRow.content.contains(milestone_key))
+                select(InitiativeRow).where(InitiativeRow.ref == ref)
             )
             result = (await session.execute(stmt)).scalars().first()
             return result is not None

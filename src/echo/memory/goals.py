@@ -5,6 +5,9 @@ Goals are stored in SQLite with two tables:
   - ``goal_actions`` : append-only log of steps taken toward each goal
 
 Status lifecycle:  active → achieved | abandoned
+
+A goal carries a ``metric`` that says how to tell whether it was reached; see
+``echo.memory.goal_metrics``. ``outcome`` records why it was closed.
 """
 
 from __future__ import annotations
@@ -179,6 +182,8 @@ class GoalRow(Base):
     updated_at  = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     achieved_at = Column(DateTime, nullable=True)
     tags        = Column(Text, default="[]")         # JSON list
+    metric      = Column(Text, default="{}", server_default="{}")  # JSON, how success is checked
+    outcome     = Column(Text, default="", server_default="")     # why it was closed
 
     actions: list["GoalActionRow"] = relationship(
         "GoalActionRow",
@@ -230,6 +235,8 @@ def _row_to_goal(row: GoalRow) -> dict[str, Any]:
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "achieved_at": row.achieved_at.isoformat() if row.achieved_at else None,
         "tags": json.loads(row.tags or "[]"),
+        "metric": json.loads(row.metric or "{}"),
+        "outcome": row.outcome or "",
         "actions": actions,
     }
 
@@ -298,6 +305,7 @@ class GoalStore:
         description: str = "",
         priority: float = 0.5,
         tags: list[str] | None = None,
+        metric: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Create a new active goal. Returns the created goal dict."""
         active = await self.count_active()
@@ -315,6 +323,7 @@ class GoalStore:
                 status="active",
                 priority=max(0.0, min(1.0, priority)),
                 tags=json.dumps(tags or []),
+                metric=json.dumps(metric or {}, ensure_ascii=False),
             )
             session.add(row)
             await session.commit()
@@ -326,6 +335,7 @@ class GoalStore:
         goal_id: str,
         status: str,
         description: str | None = None,
+        outcome: str | None = None,
     ) -> dict[str, Any] | None:
         """Update goal status. Returns updated goal or None if not found."""
         transition_to_achieved = False
@@ -343,6 +353,8 @@ class GoalStore:
                 row.achieved_at = datetime.now(timezone.utc)
             if description is not None:
                 row.description = description
+            if outcome is not None:
+                row.outcome = outcome
             await session.commit()
             await session.refresh(row, ["actions"])
             updated_goal = _row_to_goal(row)
@@ -359,6 +371,15 @@ class GoalStore:
                 )
 
         return updated_goal
+
+    async def set_metric(self, goal_id: str, metric: dict[str, Any]) -> None:
+        factory = get_session_factory()
+        async with factory() as session:
+            row = await session.get(GoalRow, goal_id)
+            if row is not None:
+                row.metric = json.dumps(metric, ensure_ascii=False)
+                row.updated_at = datetime.now(timezone.utc)
+                await session.commit()
 
     async def delete(self, goal_id: str) -> bool:
         factory = get_session_factory()
@@ -456,38 +477,23 @@ class GoalStore:
                 )
             ).scalar_one()
 
-    async def consolidate_goal(self, goal_id: str) -> dict[str, Any] | None:
-        """Force-close a goal that reached max iterations.
+    async def close_goal(
+        self, goal_id: str, status: str, outcome: str
+    ) -> dict[str, Any] | None:
+        """Close an active goal as *status* and return it with what was found.
 
-        Collects all action results, synthesises knowledge, marks as achieved,
-        and stores a consolidated semantic memory.
+        None if it is not active any more, so a goal cannot be closed twice. Reaching the
+        limit of attempts is not success: the caller decides the status from the metric.
         """
         goal = await self.get(goal_id)
         if goal is None or goal["status"] != "active":
             return None
-
-        # Collect all results from done actions
         results = [
-            a["result"]
-            for a in goal["actions"]
+            a["result"] for a in goal["actions"]
             if a["status"] == "done" and a["result"] and a["result"] != "Created"
         ]
-
-        # Mark the final action
-        await self.add_action(
-            goal_id,
-            description="Goal auto-consolidated: max iterations reached",
-            result=f"Synthesised {len(results)} research findings into knowledge",
-            status="done",
-        )
-
-        # Mark as achieved
-        await self.update_status(goal_id, "achieved")
-
-        return {
-            "goal": goal,
-            "results": results,
-        }
+        await self.update_status(goal_id, status, outcome=outcome)
+        return {"goal": goal, "results": results}
 
 
 # Singleton

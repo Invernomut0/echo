@@ -144,9 +144,31 @@ class Settings(BaseSettings):
     # from another device; without it only this computer is served.
     api_token: str = ""
 
-    # Let ECHO change its own code. Off by default. When on, each change goes to its own
-    # branch, must pass the test suite and is proposed as a pull request.
+    # Autonomous evolution, off by default. ECHO looks for its own weak points, tries a
+    # change on a copy of itself and keeps it only if it measurably helps; every change can
+    # be undone from the page "Evoluzione". A trial is a few hundred calls to the model.
+    evolution_enabled: bool = False
+    # Also let it change its own source code. A change that passes the tests and the
+    # evaluation is merged into the current branch and pushed. Needs ./start.sh, whose
+    # guard undoes a version that does not start.
     self_modification_enabled: bool = False
+    evolution_push: bool = True
+    evolution_max_trials_per_day: int = Field(default=4, ge=1)
+    evolution_idle_minutes: int = Field(default=15, ge=1)
+    # Optional second model for writing code; empty = the chat model.
+    evolution_code_model: str = ""
+
+    # What ECHO may tune by itself (see echo.evolution.params for the bounds).
+    recall_results: int = 5              # memories fetched from each store
+    beliefs_in_prompt: int = 20
+    workspace_in_answer: int = 3         # drives, goals and findings ECHO has in mind
+    history_messages: int = 6
+    history_chars: int = 400             # kept of each past message
+    synthesis_temperature: float = 0.7
+    agent_min_words: int = 20            # shorter requests skip the specialist agents…
+    agent_min_words_mixed: int = 10      # …unless they mix several aspects
+    max_agents: int = 3
+    answer_guidance: str = ""            # ECHO's own advice to itself, in its prompt
     cors_origins: list[str] = Field(
         default=["http://localhost:5173", "http://localhost:3000"]
     )
@@ -190,10 +212,8 @@ class Settings(BaseSettings):
     self_prediction_interval: int = Field(default=3, ge=1)
 
     # Self-prediction timeout (seconds).
-    # On low-power devices (e.g. phone CPUs) the LLM call inside predict_response
-    # can take tens of seconds. Reduce this value (e.g. ECHO_PREDICT_TIMEOUT_S=5)
-    # in .env to cap it and keep retrieval snappy.
-    predict_timeout_s: float = 10.0
+    # It runs next to the answer and is read after it, so a slow model costs nothing here.
+    predict_timeout_s: float = 60.0
 
     # Maximum concurrent LLM calls for agent deliberation.
     # Agents are the main latency contributor on the critical path: running them
@@ -278,8 +298,8 @@ class Settings(BaseSettings):
     # Curiosity / autonomous learning
     llm_max_tokens_topic_extraction: int = 1200         # extract topics from memories
     llm_max_tokens_zpd_topics: int = 1200               # ZPD adjacent topic suggestion
-    llm_max_tokens_goal_reflect: int = 1800             # goal reflection & planning
-    llm_max_tokens_goal_pursue: int = 1200              # goal search interpretation
+    llm_max_tokens_goal_reflect: int = 5000             # goal reflection & planning
+    llm_max_tokens_goal_pursue: int = 4000              # goal search interpretation
     llm_max_tokens_interest_infer: int = 600            # interest topic inference
 
     # Initiative engine (proactive messages)

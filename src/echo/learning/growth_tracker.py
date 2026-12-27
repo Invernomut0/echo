@@ -25,6 +25,7 @@ from typing import Any
 
 from sqlalchemy import Column, Float, Integer, String, Text, select
 
+from echo.core import runtime_state
 from echo.core.db import Base, get_session_factory
 
 logger = logging.getLogger(__name__)
@@ -118,12 +119,38 @@ class GrowthTracker:
         self._metrics: GrowthMetrics = GrowthMetrics()
 
     # ------------------------------------------------------------------
+    # Persistence: stagnation takes hundreds of turns to show, more than one process sees
+    # ------------------------------------------------------------------
+
+    _COUNTERS = (
+        "_n", "_last_report_at", "_last_shake_up_at",
+        "_interactions_since_improvement", "_best_error_avg",
+    )
+    _WINDOWS = ("_prediction_errors", "_engagements", "_drive_variances", "_growth_history")
+
+    async def startup(self) -> None:
+        """Restore counters and rolling windows."""
+        saved = await runtime_state.load("growth_tracker")
+        if not saved:
+            return
+        for name in self._COUNTERS:
+            setattr(self, name, saved.get(name, getattr(self, name)))
+        for name in self._WINDOWS:
+            getattr(self, name).extend(saved.get(name, []))
+
+    async def persist(self) -> None:
+        await runtime_state.save("growth_tracker", {
+            **{name: getattr(self, name) for name in self._COUNTERS},
+            **{name: list(getattr(self, name)) for name in self._WINDOWS},
+        })
+
+    # ------------------------------------------------------------------
     # Per-interaction observation
     # ------------------------------------------------------------------
 
     def observe(
         self,
-        prediction_error: float,
+        prediction_error: float | None,
         engagement: float,
         drive_scores: dict[str, float],
         response_length: int = 0,
@@ -135,7 +162,8 @@ class GrowthTracker:
         """
         self._n += 1
 
-        self._prediction_errors.append(prediction_error)
+        if prediction_error is not None:
+            self._prediction_errors.append(prediction_error)
         self._engagements.append(engagement)
         self._response_lengths.append(response_length)
 
@@ -231,12 +259,13 @@ class GrowthTracker:
 
         Actions:
         1. Boost curiosity drive by 0.2
-        2. Create a self-improvement goal
+        2. Ask for an unfamiliar goal
         3. Reset stagnation counter
         4. Log the event
 
         Returns dict describing what was done.
         """
+        stagnant_for = self._interactions_since_improvement
         self._last_shake_up_at = self._n
         self._interactions_since_improvement = 0
 
@@ -251,23 +280,17 @@ class GrowthTracker:
         except Exception:  # noqa: BLE001
             logger.warning("Ignored a failure in trigger_shake_up", exc_info=True)
 
-        # 2. Create self-improvement goal
+        # 2. Tell the module that chooses ECHO's goals
         try:
-            from echo.memory.goals import goal_store  # noqa: PLC0415
-            goal = await goal_store.create(
-                title="Break out of learning stagnation",
-                description=(
-                    f"Growth has stagnated for {_STAGNATION_THRESHOLD}+ interactions. "
-                    f"Current prediction error avg: {self._metrics.prediction_error_avg:.3f}. "
-                    "Try new approaches: explore unfamiliar topics, change response patterns, "
-                    "or seek challenging interactions."
-                ),
-                priority=0.85,
-                tags=["auto_growth", "shake_up"],
-            )
-            actions_taken.append(f"Created goal: {goal['title']}")
-        except (ValueError, Exception) as exc:  # noqa: BLE001
-            logger.debug("Shake-up goal creation failed: %s", exc)
+            from echo.evolution import store  # noqa: PLC0415
+
+            await store.signal("stagnation", "stagnation", (
+                f"ECHO has not improved for {stagnant_for} turns (mean prediction error "
+                f"{self._metrics.prediction_error_avg:.3f}): it needs something unfamiliar"
+            ))
+            actions_taken.append("Asked for an unfamiliar goal")
+        except Exception:  # noqa: BLE001
+            logger.warning("Stagnation not recorded", exc_info=True)
 
         # 3. Store as semantic memory
         try:
@@ -275,7 +298,7 @@ class GrowthTracker:
             semantic = SemanticMemoryStore()
             await semantic.store(
                 content=(
-                    f"[Growth Shake-up] Triggered after {self._interactions_since_improvement} "
+                    f"[Growth Shake-up] Triggered after {stagnant_for} "
                     f"interactions without improvement. "
                     f"Error avg: {self._metrics.prediction_error_avg:.3f}, "
                     f"Engagement: {self._metrics.engagement_avg:.3f}. "

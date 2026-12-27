@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from echo.core import runtime_state
 from echo.core.config import settings
 from echo.core.db import get_session_factory
 from echo.core.embeddings import embeddings
@@ -34,9 +35,11 @@ logger = logging.getLogger(__name__)
 # out on purpose: it fires on "I'm curious", "I'm not sure", …
 _NAME_PATTERNS = [
     re.compile(
-        r"\b(?:sono|mi chiamo|my name is|chiamami|call me)\s+([A-Za-zÀ-ÖØ-öø-ÿ]{2,30})",
+        r"\b(?:mi chiamo|my name is|chiamami|call me)\s+([A-Za-zÀ-ÖØ-öø-ÿ]{2,30})",
         re.IGNORECASE,
     ),
+    # "sono X" only with a capital: "sono allergica alle noci" once renamed the user
+    re.compile(r"\b[Ss]ono\s+([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ]{1,29})"),
     # "i am X" only when followed by end-of-clause
     re.compile(r"\bi am\s+([A-Za-zÀ-ÖØ-öø-ÿ]{2,30})(?:\s*[,.!?]|\s*$)", re.IGNORECASE),
 ]
@@ -68,7 +71,7 @@ _DRIVE_AGENT_MAP: list[tuple[str, str, float]] = [
     ("compression", "planner", +0.4),
 ]
 
-# Used where a number is needed but the prediction was not made or not measurable.
+# Neutral surprise, for affect and plasticity only: learning gets None instead.
 _NEUTRAL_ERROR = 0.5
 
 # Minimum workspace competition score for an item to become an identity belief.
@@ -137,7 +140,7 @@ class _Learning:
     """Values passed from one step to the next, with usable defaults if one fails."""
 
     turn: Turn
-    error: float = _NEUTRAL_ERROR
+    error: float | None = None
     scores: dict[str, float] = field(default_factory=lambda: dict.fromkeys(_DRIVES, 0.5))
     drive_deltas: dict[str, float] = field(default_factory=dict)
     memory: MemoryEntry | None = None
@@ -163,6 +166,7 @@ class PostInteraction:
         steps: list[Callable[[_Learning], Awaitable[None]]] = [
             self._store_memory,
             self._extract_facts,
+            self._note_correction,
             self._yield_to_user,
             self._measure_prediction,
             self._score_drives,
@@ -199,6 +203,19 @@ class PostInteraction:
             "response_length": len(turn.response),
             "post_interact_complete": True,
         })
+
+    async def _note_correction(self, s: _Learning) -> None:
+        """The user says the previous answer was wrong: evidence for ECHO's own agenda."""
+        from echo.evolution import store  # noqa: PLC0415
+        from echo.evolution.agenda import is_correction  # noqa: PLC0415
+
+        history = s.turn.history
+        if len(history) < 2 or not is_correction(s.turn.user_input):
+            return
+        await store.signal("correction", f"correction:{s.turn.id}", (
+            f"Domanda: {history[-2]['content'][:400]}\nRisposta: {history[-1]['content'][:600]}\n"
+            f"Correzione dell'utente: {s.turn.user_input[:400]}"
+        ))
 
     async def _yield_to_user(self, _s: _Learning) -> None:
         """A follow-up message may already be generating: let it have the backend."""
@@ -281,7 +298,6 @@ class PostInteraction:
         """MODULE-16: personalisation, predictor, meta-learning."""
         meta = self._p.meta_state
         learning = self._p.learning
-        learning._last_prediction_error = s.error
         await learning.observe(
             response=s.turn.response,
             user_input=s.turn.user_input,
@@ -291,10 +307,11 @@ class PostInteraction:
             emotional_valence=meta.emotional_valence,
             identity_drift=self._p._last_drift,
             memory_count=len(s.turn.memories),
+            prediction_error=s.error,
         )
 
     async def _update_drive_dynamics(self, s: _Learning) -> None:
-        """MODULE-4: momentum, conflicts and the behaviours they suggest."""
+        """MODULE-4: momentum, conflicts and the goals they suggest."""
         from echo.motivation.adaptive_drives import adaptive_drives  # noqa: PLC0415
 
         meta = self._p.meta_state
@@ -318,8 +335,7 @@ class PostInteraction:
             winner, found, _ = conflict.partition(" wins over ")
             if found:
                 adaptive_drives.record_conflict_outcome(winner.strip(), quality)
-        for content, salience in dynamics["behaviors"]:
-            self._p.workspace.broadcast(content, "adaptive_drives", salience=salience)
+        await adaptive_drives.persist()
 
     async def _update_affect(self, s: _Learning) -> None:
         """NEW-6: valence follows the drives, arousal follows surprise."""
@@ -329,7 +345,8 @@ class PostInteraction:
         ) / 2.0 - 0.5
         self._p.meta_tracker.update_valence((valence - meta.emotional_valence) * 0.15)
         activation = sum(s.scores.values()) / len(s.scores)
-        arousal = 0.3 + 0.5 * s.error + 0.2 * activation
+        surprise = _NEUTRAL_ERROR if s.error is None else s.error
+        arousal = 0.3 + 0.5 * surprise + 0.2 * activation
         self._p.meta_tracker.update_arousal((arousal - meta.arousal) * 0.10)
 
     # ── Side effects ──────────────────────────────────────────────────────────
@@ -406,6 +423,7 @@ class PostInteraction:
         """Apply drive deltas, and every ``reflection_trigger_interval`` turns reflect."""
         p = self._p
         p._interaction_count += 1
+        await runtime_state.save("interaction_count", p._interaction_count)
         deltas = dict(s.drive_deltas)
         try:
             if p._interaction_count % settings.reflection_trigger_interval != 0:
@@ -423,7 +441,10 @@ class PostInteraction:
 
         p.recent_insights.extend(reflection.insights)
         # IM-11: surprise ↑ → learning ↑
-        p.plasticity.apply(p.meta_state, reflection.insights, prediction_error=s.error)
+        p.plasticity.apply(
+            p.meta_state, reflection.insights,
+            prediction_error=_NEUTRAL_ERROR if s.error is None else s.error,
+        )
         await self._check_drift()
         await p.meta_tracker.save()
         await bus.publish(CognitiveEvent(

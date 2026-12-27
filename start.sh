@@ -36,6 +36,7 @@ echo ""
 # ── gestione segnali ─────────────────────────────────────────────────────────
 BACKEND_PID=""
 FRONTEND_PID=""
+GUARD_PID=""
 
 # ── rete ─────────────────────────────────────────────────────────────────────
 # Di default ECHO risponde solo a questo computer. Con ECHO_LAN=1 è raggiungibile dalla
@@ -56,6 +57,8 @@ cleanup() {
     trap - SIGINT SIGTERM
     echo ""
     echo -e "${YELLOW}⏹  Arresto processi...${RESET}"
+    # Il guardiano per primo: vedrebbe la chiusura come un guasto da riparare.
+    [[ -n "$GUARD_PID"    ]] && kill "$GUARD_PID"    2>/dev/null || true
     [[ -n "$BACKEND_PID"  ]] && kill "$BACKEND_PID"  2>/dev/null || true
     [[ -n "$FRONTEND_PID" ]] && kill "$FRONTEND_PID" 2>/dev/null || true
     wait 2>/dev/null || true
@@ -120,7 +123,7 @@ fi
 
 # MemKernel (la memoria delle risposte) è un pacchetto a parte, con una versione per ogni
 # sistema: se qui non si può installare, ECHO parte lo stesso con la sua memoria.
-if ! uv sync --quiet --inexact --extra memkernel; then
+if ! uv sync --quiet --inexact --extra memkernel --extra dev; then
     echo -e "${YELLOW}  ⚠  MemKernel non installato: ECHO userà la sua memoria.${RESET}"
 fi
 
@@ -142,6 +145,12 @@ uv run uvicorn echo.api.server:app \
     --log-level info \
     > >(sed 's/^/  [backend] /') 2>&1 &
 BACKEND_PID=$!
+
+# ── guardiano ────────────────────────────────────────────────────────────────
+# Mette in opera le modifiche che ECHO fa al proprio codice e le annulla se la nuova
+# versione non parte. Sta in un processo a parte: una versione rotta non può ripararsi.
+uv run --no-sync python scripts/echo_guard.py > >(sed 's/^/  /') 2>&1 &
+GUARD_PID=$!
 
 # ── attendi che il backend sia pronto ────────────────────────────────────────
 echo "  Attendo backend (max ${BACKEND_WAIT_S}s)..."
@@ -174,8 +183,8 @@ fi
 # ── frontend ─────────────────────────────────────────────────────────────────
 echo -e "${CYAN}▶  Frontend${RESET} →  http://localhost:5173  (LAN: vedi l'output di Vite)"
 cd "$PROJECT_ROOT/frontend"
-# Installa dipendenze se mancanti (es. primo avvio su server)
-if [[ ! -d node_modules ]]; then
+# Al primo avvio, e quando il lock è più recente di ciò che è installato
+if [[ ! -d node_modules || package-lock.json -nt node_modules/.package-lock.json ]]; then
     echo '  [frontend] npm install…'
     npm install --silent || die "npm install non riuscito."
 fi

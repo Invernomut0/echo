@@ -23,6 +23,7 @@ from echo.api.routers import cron as cron_router
 from echo.api.routers import metrics as metrics_router
 from echo.api.routers import calibration as calibration_router
 from echo.api.routers import kernel as kernel_router
+from echo.api.routers import evolution as evolution_router
 from echo.api.security import AccessControlMiddleware
 from echo.api.schemas import HealthResponse, LLMHealthResponse
 from echo import __version__
@@ -30,6 +31,7 @@ from echo.core.config import find_unmapped_env_vars, settings
 from echo.core.embeddings import embeddings
 from echo.core.llm_client import llm
 from echo.core.pipeline import pipeline
+from echo.core.revision import revision
 
 logging.basicConfig(
     level=settings.log_level,
@@ -123,13 +125,14 @@ def create_app() -> FastAPI:
     app.include_router(metrics_router.router)
     app.include_router(kernel_router.router)
     app.include_router(calibration_router.router)
+    app.include_router(evolution_router.router)
 
     # Health check
     @app.get("/health", response_model=HealthResponse, tags=["health"])
     async def health() -> HealthResponse:
         # Liveness only: must never touch the network. start.sh polls this, and
         # a provider that hangs used to hang the whole launch with it.
-        return HealthResponse(status="ok", version=__version__)
+        return HealthResponse(status="ok", version=__version__, revision=revision())
 
     @app.get("/health/llm", response_model=LLMHealthResponse, tags=["health"])
     async def health_llm() -> LLMHealthResponse:

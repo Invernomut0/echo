@@ -18,6 +18,8 @@ from echo.core.types import MemoryEntry, MemoryType
 
 logger = logging.getLogger(__name__)
 
+_LEXICAL_WINDOW = 400  # most recent memories searched by words
+
 _COLLECTION_NAME = "episodic_memory"
 
 
@@ -178,15 +180,15 @@ class EpisodicMemoryStore:
         embedding round-trip when the same query is already embedded elsewhere
         (e.g. pipeline.py pre-computes one vector shared by episodic + semantic).
 
-        Returns [] gracefully when the embedding service (LM Studio) is offline.
+        Falls back to matching words when no embedding service answers.
         """
         loop = asyncio.get_event_loop()
 
         vector = query_vector if query_vector else await llm.embed_one(query)
         if not vector:
-            # Embedding service unavailable — skip memory retrieval
-            logger.debug("embed_one returned empty — skipping memory retrieval")
-            return []
+            from echo.memory.lexical import rank  # noqa: PLC0415
+
+            return rank(query, await self.get_all(limit=_LEXICAL_WINDOW), n_results)
         try:
             col_count = await loop.run_in_executor(None, self._collection.count) or 1
             results = await loop.run_in_executor(

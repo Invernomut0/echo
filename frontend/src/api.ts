@@ -572,6 +572,78 @@ export async function settleClaim(id: string, outcome: boolean | null): Promise<
   if (!r.ok) throw new Error(`claim: ${r.status}`)
 }
 
+// ── Evolution ───────────────────────────────────────────────────────────────
+
+export type TrialStatus = 'running' | 'promoting' | 'reverting' | 'promoted' | 'rejected' | 'failed' | 'rolled_back'
+
+export interface Trial {
+  id: string
+  created_at: string
+  kind: 'params' | 'code'
+  area: string
+  title: string
+  hypothesis: string
+  change: {
+    before?: Record<string, unknown>
+    after?: Record<string, unknown>
+    files?: string[]
+    diff?: string
+    commit?: string
+  }
+  status: TrialStatus
+  result: { won?: number; lost?: number; held_won?: number; held_lost?: number; tokens?: number; time?: number }
+  reason: string
+  promoted_at: string | null
+  closed_at: string | null
+  watched: boolean
+  pushed: boolean
+}
+
+export interface EvolutionStatus {
+  enabled: boolean
+  code_enabled: boolean
+  code_problem: string | null
+  push: boolean
+  paused: boolean
+  /** Why no trial starts by itself now; null if one can. */
+  blocked: string | null
+  running: boolean
+  progress: { phase: string; done: number; total: number; started_at: string } | null
+  last_error: string | null
+  trials_today: number
+  max_trials_per_day: number
+  revision: string
+  agenda: { area: string; title: string; evidence: string; score: number; levers: string[]; drive: string }[]
+  fitness: { passed: number; total: number; held_out: { passed: number; total: number }; tokens: number; total_ms: number } | null
+  fitness_at: string | null
+  history: { created_at: string; passed: number; total: number; tokens: number }[]
+  params: { name: string; label: string; value: string | number; configured: string | number; low: number; high: number; text: boolean }[]
+  charter: { version: number; created_at: string; author: 'echo' | 'user'; reason: string; values: { name: string; text: string }[] }[]
+  trials: Trial[]
+}
+
+export async function fetchEvolution(): Promise<EvolutionStatus> {
+  const r = await apiFetch(`${BASE}/evolution`)
+  if (!r.ok) throw new Error(`evolution: ${r.status}`)
+  return r.json()
+}
+
+async function evolve(path: string, body?: unknown): Promise<void> {
+  const r = await apiFetch(`${BASE}/evolution/${path}`, {
+    method: 'POST',
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  })
+  if (r.ok) return
+  const reply = await r.json().catch(() => null) as { detail?: unknown } | null
+  throw new Error(typeof reply?.detail === 'string' ? reply.detail : `Operazione non riuscita (${r.status})`)
+}
+
+export const runTrial = () => evolve('run')
+export const cancelTrial = () => evolve('cancel')
+export const pauseEvolution = (paused: boolean) => evolve('pause', { paused })
+export const rollbackTrial = (id: string) => evolve(`trials/${encodeURIComponent(id)}/rollback`)
+export const restoreCharter = (version: number) => evolve(`charter/${version}/restore`)
+
 export interface LLMHealth {
   available: boolean
   provider: string
@@ -1025,6 +1097,14 @@ export interface Goal {
   updated_at: string
   achieved_at: string | null
   tags: string[]
+  /** How success is checked; empty for the goals only you can close. */
+  metric: {
+    type?: 'knowledge' | 'signal' | 'eval' | 'calibration'
+    questions?: string[]
+    answers?: Record<string, { answer: string; quote: string; source: string }>
+    progress?: { current: number | null; target: number; note: string }
+  }
+  outcome: string
   actions: GoalAction[]
 }
 

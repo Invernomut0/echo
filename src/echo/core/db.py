@@ -65,6 +65,11 @@ _MIGRATIONS: list[tuple[str, str, str]] = [
     # (table, column, definition)
     ("episodic_memories", "is_dormant", "INTEGER NOT NULL DEFAULT 0"),
     ("episodic_memories", "has_vector", "INTEGER NOT NULL DEFAULT 0"),
+    ("goals", "metric", "TEXT NOT NULL DEFAULT '{}'"),
+    ("goals", "outcome", "TEXT NOT NULL DEFAULT ''"),
+    ("initiative_log", "ref", "TEXT NOT NULL DEFAULT ''"),
+    ("turn_metrics", "question", "TEXT NOT NULL DEFAULT ''"),
+    ("turn_metrics", "answer", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -101,6 +106,9 @@ async def init_db() -> None:
     import echo.memory.goals  # noqa: F401
     import echo.cron.models  # noqa: F401
     import echo.core.turn_metrics  # noqa: F401
+    import echo.core.runtime_state  # noqa: F401
+    import echo.self_model.metacognition  # noqa: F401
+    import echo.evolution.store  # noqa: F401
     import echo.calibration.store  # noqa: F401
     import echo.initiative.engine  # noqa: F401  — creates initiative_log table
 

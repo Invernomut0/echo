@@ -5,7 +5,7 @@ Requires:
     - Network access to api.huggingface.co
 
 Run with:
-    uv run pytest tests/test_embeddings.py -v
+    uv run pytest tests/test_embeddings.py -v -m integration
 """
 from __future__ import annotations
 
@@ -13,7 +13,10 @@ import pytest
 
 from echo.core.config import settings
 
-pytestmark = pytest.mark.skipif(not settings.hf_token, reason="needs HF_TOKEN and network")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not settings.hf_token, reason="needs HF_TOKEN and network"),
+]
 
 
 @pytest.mark.asyncio

@@ -145,7 +145,9 @@ async def test_failing_step_does_not_stop_the_others(pipeline, monkeypatch):
     assert any("Lorenzo" in m.content for m in await pipeline.semantic.get_all())
 
 
-async def test_prediction_is_measured_on_reflection_turns_only(pipeline):
+async def test_prediction_is_measured_on_reflection_turns_only(pipeline, monkeypatch):
+    monkeypatch.setattr(settings, "reflection_trigger_interval", 3)
+    monkeypatch.setattr(settings, "self_prediction_interval", 3)
     for _ in range(3):
         await pipeline.interact("Qual è la capitale della Francia?")
     errors = [t["prediction_error"] for t in await _rows()]

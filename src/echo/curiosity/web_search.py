@@ -11,6 +11,7 @@ Sources
 from __future__ import annotations
 
 import logging
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
@@ -47,14 +48,22 @@ class SearchResult:
 # arXiv
 # ---------------------------------------------------------------------------
 
+def _arxiv_query(query: str) -> str:
+    """Every word required. ``all:a b c`` binds only the first word and ORs the others, which
+    sorted by date meant the latest papers on anything."""
+    words = [w for w in re.findall(r"[\w-]+", query) if len(w) > 2 and w.upper() not in ("AND", "NOT")]
+    return " AND ".join(f"all:{w}" for w in words[:6])
+
+
 async def arxiv_search(query: str, max_results: int = 3) -> list[SearchResult]:
-    """Return recent arXiv papers matching *query* (sorted by submission date)."""
-    params = {
-        "search_query": f"all:{query}",
+    """Return the arXiv papers most relevant to *query*."""
+    params: dict[str, str | int] = {
+        "search_query": _arxiv_query(query),
         "max_results": max_results,
-        "sortBy": "submittedDate",
-        "sortOrder": "descending",
+        "sortBy": "relevance",
     }
+    if not params["search_query"]:
+        return []
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_HEADERS) as client:
             r = await client.get("https://export.arxiv.org/api/query", params=params)
@@ -74,7 +83,7 @@ async def arxiv_search(query: str, max_results: int = 3) -> list[SearchResult]:
             results.append(
                 SearchResult(
                     title=title_el.text.strip().replace("\n", " "),
-                    snippet=summary_el.text.strip()[:500].replace("\n", " "),
+                    snippet=summary_el.text.strip()[:2500].replace("\n", " "),
                     url=(id_el.text or "").strip(),
                     source="arxiv",
                     extra={"published": (published_el.text or "")[:10] if published_el is not None else ""},

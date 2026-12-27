@@ -25,38 +25,41 @@ const ACTION_COLOR: Record<string, string> = {
   pending: '#d28e05',
 }
 
-const MAX_GOAL_ITERATIONS = 10 // must match backend MAX_GOAL_ITERATIONS
+const STATUS_LABEL: Record<string, string> = {
+  active: 'Attivo', achieved: 'Raggiunto', abandoned: 'Abbandonato',
+  done: 'Riuscita', failed: 'Senza esito', pending: 'In corso',
+}
 
-function completionBar(goal: Goal) {
-  let pct: number
-  if (goal.status === 'achieved') {
-    pct = 100
-  } else if (goal.actions.length === 0) {
-    pct = 0
-  } else {
-    // Progress = done actions / max iterations (not total actions)
-    const done = goal.actions.filter(a => a.status === 'done').length
-    pct = Math.min(100, Math.round((done / MAX_GOAL_ITERATIONS) * 100))
+/** How close the goal is, according to its own check. */
+function GoalCheck({ goal }: { goal: Goal }) {
+  const { questions, answers = {}, progress } = goal.metric
+  if (questions) {
+    return (
+      <div className="goal-check">
+        <progress max={questions.length} value={Object.keys(answers).length} aria-label="Domande con risposta" />
+        <ol>
+          {questions.map((q, i) => {
+            const found = answers[String(i + 1)]
+            return (
+              <li key={q} className={found ? 'is-done' : ''}>
+                {q}
+                {found && (
+                  <small title={found.quote}>
+                    {found.answer} {/^https?:/.test(found.source) && <a href={found.source} target="_blank" rel="noreferrer">Fonte</a>}
+                  </small>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    )
   }
-  const color = pct === 100 ? '#00a888' : pct >= 50 ? '#338ced' : '#d28e05'
-  const priorityPct = Math.round(goal.priority * 100)
+  if (!goal.metric.type) return goal.status === 'active' ? <div className="goal-check">Lo chiudi tu quando è raggiunto.</div> : null
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '11px', color: '#a9a9b4' }}>
-      {/* Completion bar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <span style={{ minWidth: '70px' }}>Avanzamento</span>
-        <div style={{ flex: 1, background: '#2e2e36', borderRadius: '4px', height: '6px', minWidth: '80px' }}>
-          <div style={{ width: `${pct}%`, height: '100%', borderRadius: '4px', background: color, transition: 'width .4s' }} />
-        </div>
-        <span style={{ color, fontWeight: 600, minWidth: '32px', textAlign: 'right' }}>{pct}%</span>
-      </div>
-      {/* Priority as number only */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#8c8c97' }}>
-        <span style={{ minWidth: '70px' }}>Priorità</span>
-        <span style={{ fontWeight: 600, color: priorityPct >= 70 ? '#e76624' : priorityPct >= 40 ? '#a9a9b4' : '#8c8c97' }}>
-          {priorityPct}%
-        </span>
-      </div>
+    <div className="goal-check">
+      {progress?.current != null && <progress max={progress.target} value={progress.current} aria-label="Avanzamento" />}
+      <span>{progress?.note ?? 'In attesa della prima misura'}</span>
     </div>
   )
 }
@@ -93,7 +96,7 @@ function ActionTimeline({
               fontSize: '11px', fontWeight: 600,
               color: ACTION_COLOR[a.status] ?? '#a9a9b4',
               textTransform: 'uppercase', letterSpacing: '.04em',
-            }}>{a.status}</span>
+            }}>{STATUS_LABEL[a.status] ?? a.status}</span>
             <span style={{ fontSize: '11px', color: '#8c8c97', marginLeft: 'auto' }}>
               {new Date(a.created_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
             </span>
@@ -159,17 +162,18 @@ function GoalCard({
               fontSize: '11px', fontWeight: 700, color: statusColor,
               textTransform: 'uppercase', letterSpacing: '.06em',
               background: `${statusColor}22`, borderRadius: '4px', padding: '1px 6px',
-            }}>{goal.status}</span>
-            {goal.tags.map(t => (
+            }}>{STATUS_LABEL[goal.status] ?? goal.status}</span>
+            {goal.tags.filter(t => !t.includes(':')).map(t => (
               <span key={t} style={{
                 fontSize: '11px', color: '#8c8c97',
                 background: '#2e2e36', borderRadius: '4px', padding: '1px 5px',
-              }}>#{t}</span>
+              }}>{t === 'evolution' ? 'su di sé' : t === 'curiosity' ? 'curiosità' : t}</span>
             ))}
           </div>
           <div style={{ fontSize: '14px', fontWeight: 600, color: '#ececf1', marginBottom: '4px' }}>{goal.title}</div>
           {goal.description && <div style={{ fontSize: '12px', color: '#a9a9b4', marginBottom: '8px' }}>{goal.description}</div>}
-          {completionBar(goal)}
+          <GoalCheck goal={goal} />
+          {goal.outcome && <div style={{ fontSize: '12px', color: '#a9a9b4', marginTop: '6px' }}>Esito: {goal.outcome}</div>}
         </div>
         {/* Expand toggle */}
         <button
@@ -192,6 +196,16 @@ function GoalCard({
               background: '#2e2e36', color: '#a9a9b4', border: '1px solid #3a3a44',
             }}
           >Abbandona</button>
+          {!goal.metric.type && (
+            <button
+              disabled={busy}
+              onClick={async () => { setBusy(true); await onUpdate(goal.id, { status: 'achieved' }); setBusy(false) }}
+              style={{
+                fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
+                background: '#1a1a1e', color: '#00a888', border: '1px solid #00a888',
+              }}
+            >Raggiunto</button>
+          )}
           <button
             onClick={() => setAddingAction(a => !a)}
             style={{
@@ -486,7 +500,7 @@ export default function GoalsPanel({ active }: { active: boolean }) {
               display: 'flex', alignItems: 'center', gap: '6px',
             }}
           >
-            {showHistory ? '▲' : '▶'} History ({historyGoals.length})
+            {showHistory ? '▲' : '▶'} Conclusi ({historyGoals.length})
           </button>
           {showHistory && historyGoals.map(g => (
             <GoalCard

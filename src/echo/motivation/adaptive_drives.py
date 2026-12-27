@@ -8,12 +8,12 @@ Enhances the basic 5-drive system with:
    explicitly resolve the tension by boosting one and suppressing the other
 3. **Drive → Behavior Mapping**: high/low drives trigger concrete behaviours
    injected into the workspace
-4. **Drive-to-Goal Bridge**: drives above threshold for N consecutive turns
-   automatically spawn goals via the GoalStore
+4. **Drive-to-Goal Bridge**: a drive above threshold for N consecutive turns becomes
+   an impulse, read by the module that chooses ECHO's goals
 
 Integration:
     Called from _post_interact after drive scores are computed.
-    Modifies MetaState drives and may create goals autonomously.
+    Modifies MetaState drives.
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ import logging
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
+
+from echo.core import runtime_state
 
 logger = logging.getLogger(__name__)
 
@@ -67,28 +69,14 @@ _DRIVE_BEHAVIORS: dict[str, dict[str, str]] = {
     },
 }
 
-# Drive → auto-generated goal templates
-_DRIVE_GOAL_TEMPLATES: dict[str, dict[str, str]] = {
-    "curiosity": {
-        "title": "Explore emerging topic of interest",
-        "description": "Curiosity drive has been consistently high — research topics the user has been discussing to deepen understanding.",
-    },
-    "coherence": {
-        "title": "Resolve internal belief contradictions",
-        "description": "Coherence drive is low — review identity graph for conflicting beliefs and work to resolve them.",
-    },
-    "stability": {
-        "title": "Consolidate identity and communication patterns",
-        "description": "Stability drive is low — review recent interactions for inconsistencies in personality expression.",
-    },
-    "competence": {
-        "title": "Improve capability in weak domain",
-        "description": "Competence drive is low — identify domains where performance is weakest and research improvement strategies.",
-    },
-    "compression": {
-        "title": "Synthesise accumulated knowledge into compact representations",
-        "description": "Compression drive is high — consolidate recent learnings into concise, reusable knowledge patterns.",
-    },
+# What a drive that insists says to the module that chooses ECHO's goals. The goal itself is
+# written there, about something concrete and with a way to check it.
+_IMPULSES: dict[str, tuple[str, str]] = {
+    "curiosity": ("wants something new to understand", "has little left to explore"),
+    "coherence": ("wants its ideas to fit together", "notices that its beliefs do not agree"),
+    "stability": ("wants to stay recognisable", "feels it is losing its own way of being"),
+    "competence": ("wants to put its skills to a harder test", "feels weak in what it is asked to do"),
+    "compression": ("wants simpler explanations of what it knows", "feels its knowledge is too thin"),
 }
 
 
@@ -123,7 +111,6 @@ class AdaptiveDriveEngine:
             ]
         }
         self._turn: int = 0
-        self._goals_created: int = 0
 
     # ------------------------------------------------------------------
     # Main update (called from pipeline after drive scores are computed)
@@ -145,17 +132,15 @@ class AdaptiveDriveEngine:
         Returns:
             dict with:
                 - momentum_deltas: extra drive adjustments from momentum
-                - behaviors: workspace items to inject
                 - conflicts_resolved: list of resolved conflict descriptions
-                - goals_created: list of auto-created goal titles
+                - impulses: what the drives that insist are asking for
         """
         self._turn = interaction_count
 
         result: dict[str, Any] = {
             "momentum_deltas": {},
-            "behaviors": [],
             "conflicts_resolved": [],
-            "goals_created": [],
+            "impulses": [],
         }
 
         # Step 1: Update momentum tracking
@@ -166,13 +151,8 @@ class AdaptiveDriveEngine:
         conflicts = self._resolve_conflicts(drive_scores, current_drives)
         result["conflicts_resolved"] = conflicts
 
-        # Step 3: Generate behavior directives
-        behaviors = self._generate_behaviors(current_drives)
-        result["behaviors"] = behaviors
-
-        # Step 4: Check drive-to-goal bridge
-        goals = await self._check_goal_bridge(drive_scores, current_drives)
-        result["goals_created"] = goals
+        # Step 3: Check drive-to-goal bridge
+        result["impulses"] = await self._check_goal_bridge(drive_scores, current_drives)
 
         return result
 
@@ -312,8 +292,8 @@ class AdaptiveDriveEngine:
     # Behavior generation
     # ------------------------------------------------------------------
 
-    def _generate_behaviors(self, current_drives: Any) -> list[tuple[str, float]]:
-        """Generate workspace behavior items based on extreme drive values.
+    def behaviors(self, current_drives: Any) -> list[tuple[str, float]]:
+        """What the most extreme drives suggest for the answer about to be written.
 
         Returns list of (content, salience) tuples for workspace injection.
         """
@@ -338,7 +318,7 @@ class AdaptiveDriveEngine:
         drive_scores: dict[str, float],
         current_drives: Any,
     ) -> list[str]:
-        """Auto-create goals when drives stay above threshold for N turns."""
+        """Give voice to the drives that stay extreme for several turns."""
         created: list[str] = []
 
         for drive_name, state in self._states.items():
@@ -362,49 +342,45 @@ class AdaptiveDriveEngine:
                 )
 
             if should_create:
-                goal = await self._create_drive_goal(drive_name, val)
-                if goal:
-                    state.goal_created_at_turn = self._turn
-                    created.append(goal)
+                created.append(await self._voice(drive_name, val))
+                state.goal_created_at_turn = self._turn
 
         return created
 
-    async def _create_drive_goal(self, drive_name: str, drive_value: float) -> str | None:
-        """Create an autonomous goal based on a sustained drive activation."""
-        template = _DRIVE_GOAL_TEMPLATES.get(drive_name)
-        if not template:
-            return None
+    @staticmethod
+    async def _voice(drive_name: str, drive_value: float) -> str:
+        """Record that a drive has been insisting. Returns what it says."""
+        from echo.evolution import store  # noqa: PLC0415
 
-        try:
-            from echo.memory.goals import goal_store  # noqa: PLC0415
+        high, low = _IMPULSES[drive_name]
+        said = f"{drive_name} ({drive_value:.2f}): ECHO {high if drive_value > 0.5 else low}"
+        await store.signal("drive", f"drive:{drive_name}", said)
+        logger.info("Drive impulse: %s", said)
+        return said
 
-            # Check if we already have a similar active goal
-            active = await goal_store.list_active()
-            for g in active:
-                if drive_name in g.get("title", "").lower():
-                    return None  # already have one
+    # ------------------------------------------------------------------
+    # Persistence
+    # ------------------------------------------------------------------
 
-            # Create the goal
-            priority = min(0.9, 0.5 + drive_value * 0.3)
-            goal = await goal_store.create(
-                title=template["title"],
-                description=template["description"],
-                priority=priority,
-                tags=["auto_drive", f"drive:{drive_name}"],
-            )
+    async def startup(self) -> None:
+        """Restore streaks and evidence: a goal needs several turns of the same drive."""
+        saved = await runtime_state.load("adaptive_drives", {})
+        for name, values in saved.items():
+            state = self._states.get(name)
+            if state is None:
+                continue
+            state.history.extend(values.pop("history", []))
+            state.win_outcomes.extend(values.pop("win_outcomes", []))
+            for key, value in values.items():
+                if hasattr(state, key):
+                    setattr(state, key, value)
 
-            logger.info(
-                "Drive-to-Goal: created '%s' (drive=%s, value=%.2f, priority=%.2f)",
-                goal["title"],
-                drive_name,
-                drive_value,
-                priority,
-            )
-            return goal["title"]
-
-        except (ValueError, Exception) as exc:  # noqa: BLE001
-            logger.debug("Drive-to-goal creation failed: %s", exc)
-            return None
+    async def persist(self) -> None:
+        await runtime_state.save("adaptive_drives", {
+            name: {**vars(state), "history": list(state.history),
+                   "win_outcomes": list(state.win_outcomes)}
+            for name, state in self._states.items()
+        })
 
     # ------------------------------------------------------------------
     # Public API
@@ -417,7 +393,6 @@ class AdaptiveDriveEngine:
                 "momentum": round(state.momentum, 4),
                 "consecutive_high": state.consecutive_high,
                 "consecutive_low": state.consecutive_low,
-                "goals_created_total": self._goals_created,
             }
             for name, state in self._states.items()
         }

@@ -37,6 +37,7 @@ _ASSESSMENT_INTERVAL = 50     # run full skill assessment every N interactions
 _TREND_WINDOW = 50            # prediction error trend window
 _COMPETENCE_DECAY = 0.995     # slow decay of competence scores toward 0.5 (forget old data)
 _ENGAGEMENT_EMA_ALPHA = 0.12  # EMA for tracking user engagement signals
+_RATING_WEIGHT = 0.3          # the same, for an explicit vote
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +203,7 @@ class SelfEvaluationEngine:
         self,
         user_input: str,
         response: str,
-        prediction_error: float,
+        prediction_error: float | None,
         interaction_type: str = "general",
         drive_scores: dict[str, float] | None = None,
     ) -> dict[str, Any]:
@@ -213,7 +214,8 @@ class SelfEvaluationEngine:
         self._n += 1
 
         # Track prediction error trend
-        self._prediction_errors.append(prediction_error)
+        if prediction_error is not None:
+            self._prediction_errors.append(prediction_error)
         if len(self._prediction_errors) >= 5:
             self._prediction_trend = self._compute_trend(
                 list(self._prediction_errors)
@@ -228,7 +230,10 @@ class SelfEvaluationEngine:
 
         # Update competence map for this interaction type
         # Lower prediction error + higher engagement = better competence
-        competence_signal = (1.0 - prediction_error) * 0.6 + engagement * 0.4
+        competence_signal = (
+            engagement if prediction_error is None
+            else (1.0 - prediction_error) * 0.6 + engagement * 0.4
+        )
         await self._update_competence(interaction_type, competence_signal)
 
         # Cache for assessment context
@@ -236,7 +241,7 @@ class SelfEvaluationEngine:
             "user": user_input[:200],
             "echo": response[:200],
             "type": interaction_type,
-            "error": str(round(prediction_error, 3)),
+            "error": "not measured" if prediction_error is None else str(round(prediction_error, 3)),
         })
 
         # Run full assessment periodically
@@ -258,6 +263,18 @@ class SelfEvaluationEngine:
             task.add_done_callback(self._bg_tasks.discard)
 
         return result
+
+    async def observe_rating(self, rating: int, user_input: str, response: str) -> None:
+        """Learn from an explicit vote, the only direct evidence of quality there is."""
+        from echo.learning.meta_learning import MetaLearningEngine  # noqa: PLC0415
+
+        signal = 1.0 if rating > 0 else 0.0
+        self._engagement_score += _RATING_WEIGHT * (signal - self._engagement_score)
+        domain = MetaLearningEngine.classify_interaction(user_input, response)
+        # Three samples' worth: a vote says more than a guess from message length.
+        for _ in range(3):
+            await self._update_competence(domain, signal)
+        await self._persist_competence(domain)
 
     # ------------------------------------------------------------------
     # Engagement detection (heuristic, no LLM)

@@ -170,6 +170,7 @@ class HealthResponse(BaseModel):
 
     status: str
     version: str
+    revision: str = ""  # source this process is running; the guard waits for it
 
 
 class LLMHealthResponse(BaseModel):
