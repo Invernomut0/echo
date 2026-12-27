@@ -58,6 +58,9 @@ tokens at the same quality.
    sandbox, only an environment without secrets.
 4. The evaluation must not get worse. Here the code may reach the model, with that provider's key.
 5. The guard fast-forwards the branch, waits for ECHO to answer with the new version and pushes.
+   It publishes with git's own credentials for github.com — the account active in `gh`, if
+   `gh auth setup-git` was run — and falls back to `GITHUB_TOKEN` in `.env`. If that account cannot
+   write to the repository, the change stays active locally and the page says it was not published.
 
 A failed check goes back to the model, which has three attempts.
 
