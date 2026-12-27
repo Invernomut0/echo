@@ -37,6 +37,9 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import IntEnum
 
 logger = logging.getLogger(__name__)
@@ -60,6 +63,19 @@ _PRIORITY_FLOOR: dict[Priority, float] = {
     Priority.REFLECTION: 0.0,      # always allowed
 }
 
+# Share of the hourly budget each level keeps for itself, whatever the others spend. A task
+# that runs every few minutes with a large prompt used to leave curiosity nothing, ever.
+_RESERVED: dict[Priority, float] = {
+    Priority.PROACTIVE: 0.0,
+    Priority.CURIOSITY: 0.25,
+    Priority.CONSOLIDATION: 0.15,
+    Priority.REFLECTION: 0.0,
+}
+
+# Who is spending: set with ``background_budget.spending(priority)`` around a task, read
+# when its calls are recorded. Unset means work with no reserve of its own.
+_spender: ContextVar[Priority | None] = ContextVar("background_spender", default=None)
+
 _WINDOW_SECONDS: float = 3600.0
 
 
@@ -69,7 +85,7 @@ class BackgroundBudget:
     def __init__(self, tokens_per_hour: int = 20_000) -> None:
         self._limit = tokens_per_hour
         # (monotonic_timestamp, tokens) entries within the sliding window
-        self._spent: deque[tuple[float, int]] = deque()
+        self._spent: deque[tuple[float, int, Priority | None]] = deque()
 
     # ------------------------------------------------------------------
     # Internal
@@ -93,7 +109,21 @@ class BackgroundBudget:
     def spent(self) -> int:
         """Tokens consumed within the current sliding hour."""
         self._evict_expired()
-        return sum(tokens for _, tokens in self._spent)
+        return sum(tokens for _, tokens, _who in self._spent)
+
+    def spent_by(self, priority: Priority) -> int:
+        """Tokens spent in the current sliding hour by work marked as *priority*."""
+        self._evict_expired()
+        return sum(tokens for _, tokens, who in self._spent if who == priority)
+
+    @contextmanager
+    def spending(self, priority: Priority) -> Iterator[None]:
+        """Mark the calls made inside as spent by *priority*, against its reserve."""
+        token = _spender.set(priority)
+        try:
+            yield
+        finally:
+            _spender.reset(token)
 
     def remaining_fraction(self) -> float:
         """Fraction of the hourly budget still available, in [0.0, 1.0]."""
@@ -110,6 +140,10 @@ class BackgroundBudget:
         """
         if self._limit <= 0:
             return True  # budget disabled
+
+        reserve = _RESERVED[priority] * self._limit
+        if reserve and self.spent_by(priority) + max(tokens, 0) <= reserve:
+            return True  # within its own share, whatever the others spent
 
         remaining = self.remaining_fraction()
         floor = _PRIORITY_FLOOR[priority]
@@ -136,7 +170,7 @@ class BackgroundBudget:
         if tokens <= 0:
             return
         self._evict_expired()
-        self._spent.append((time.monotonic(), tokens))
+        self._spent.append((time.monotonic(), tokens, _spender.get()))
 
     def stats(self) -> dict[str, float | int]:
         """Snapshot for the monitoring API."""
@@ -146,6 +180,10 @@ class BackgroundBudget:
             "spent_this_hour": spent,
             "remaining_fraction": round(self.remaining_fraction(), 3),
             "entries": len(self._spent),
+            "by_priority": {
+                p.name.lower(): {"spent": self.spent_by(p), "reserved": int(_RESERVED[p] * self._limit)}
+                for p in Priority
+            },
         }
 
     def reset(self) -> None:
@@ -161,7 +199,7 @@ def _initial_limit() -> int:
         from echo.core.config import settings  # noqa: PLC0415
         return settings.background_token_budget_per_hour
     except Exception:  # noqa: BLE001
-        return 20_000
+        return 100_000
 
 
 background_budget = BackgroundBudget(tokens_per_hour=_initial_limit())

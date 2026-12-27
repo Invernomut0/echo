@@ -262,7 +262,9 @@ class Settings(BaseSettings):
     # saturating a local inference server. Set to 0 to disable the ceiling.
     # Rule of thumb: tokens_per_second_of_your_backend * 900 keeps the idle duty
     # cycle at roughly 25%.
-    background_token_budget_per_hour: int = 20_000
+    # Prompts count too: one chat turn is about 20,000 tokens. Curiosity keeps 25% of it,
+    # consolidation 15% (see echo.core.background_budget).
+    background_token_budget_per_hour: int = 100_000
 
     # ---------------------------------------------------------------------------
     # LLM max_tokens per call category

@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from echo.core import runtime_state
+from echo.core.background_budget import Priority, background_budget
 from echo.core.event_bus import bus
 from echo.core.types import CognitiveEvent, ConsolidationReport, DreamEntry, EventTopic
 
@@ -90,7 +91,8 @@ class ConsolidationScheduler:
                 if not hasattr(self, '_cycle_count'):
                     self._cycle_count = 0
                 self._cycle_count += 1
-                report = await self._run_light()
+                with background_budget.spending(Priority.CONSOLIDATION):
+                    report = await self._run_light()
                 self._last_report = report
                 self._last_light_at = datetime.now(timezone.utc)
                 self._event_log.append({
@@ -136,7 +138,8 @@ class ConsolidationScheduler:
                 self._deep_running = True
                 logger.info("REM consolidation tick")
                 await runtime_state.mark("deep_cycle")
-                report = await self._run_deep()
+                with background_budget.spending(Priority.CONSOLIDATION):
+                    report = await self._run_deep()
                 self._last_report = report
                 self._last_deep_at = datetime.now(timezone.utc)
                 self._event_log.append({

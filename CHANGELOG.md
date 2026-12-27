@@ -41,6 +41,11 @@ Format: [version] — date, grouped by category.
   budget, and without a new message every cycle was skipped. Goals now come first, outside the
   budget; queued topics and two hours without a search get past both checks. Its history
   survives restarts, the page knew no cycle after one and always said "In attesa".
+- Background budget: 100,000 tokens an hour by default (prompts count, one chat turn is about
+  20,000), with 25% reserved to curiosity and 15% to consolidation whatever else spends.
+- A goal search failed with `JSONDecodeError: Unterminated string`: the reasoning model used
+  most of its 1,200 tokens thinking and the answer was cut. Cut answers keep what was complete
+  and are asked again with twice the room; curiosity token limits are raised.
 - Goals of the evolution never got an action: trials worked on other problems. They now start
   with the problems that are goals and log each trial on its goal while it runs.
 

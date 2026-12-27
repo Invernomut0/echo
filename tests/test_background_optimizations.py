@@ -39,15 +39,19 @@ class TestBackgroundBudget:
     def test_priorities_are_shed_from_the_bottom_up(self) -> None:
         budget = BackgroundBudget(tokens_per_hour=1000)
 
-        budget.record(600)  # 40% left → below PROACTIVE's 50% floor
+        # Each level spends past its own reserve here, so only the floors decide.
+        with budget.spending(Priority.CURIOSITY):
+            budget.record(600)  # 40% left → below PROACTIVE's 50% floor
         assert not budget.can_spend(10, Priority.PROACTIVE)
         assert budget.can_spend(10, Priority.CURIOSITY)
 
-        budget.record(200)  # 20% left → below CURIOSITY's 30% floor
+        with budget.spending(Priority.CURIOSITY):
+            budget.record(200)  # 20% left → below CURIOSITY's 30% floor
         assert not budget.can_spend(10, Priority.CURIOSITY)
         assert budget.can_spend(10, Priority.CONSOLIDATION)
 
-        budget.record(150)  # 5% left → below CONSOLIDATION's 10% floor
+        with budget.spending(Priority.CONSOLIDATION):
+            budget.record(150)  # 5% left → below CONSOLIDATION's 10% floor
         assert not budget.can_spend(10, Priority.CONSOLIDATION)
 
     def test_reflection_is_never_starved(self) -> None:

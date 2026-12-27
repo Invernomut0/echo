@@ -211,6 +211,45 @@ def _is_duplicate_text(new_content: str, existing: list[MemoryEntry]) -> bool:
 # Engine
 # ---------------------------------------------------------------------------
 
+def _close_truncated_json(text: str) -> dict | None:
+    """Close a JSON object cut short, dropping the value it was in the middle of."""
+    stack: list[str] = []
+    in_string = escaped = False
+    safe = -1  # end of the last complete value inside a container
+    safe_stack: list[str] = []
+    for i, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if not stack:
+                break
+            stack.pop()
+            safe, safe_stack = i, list(stack)
+            if not stack:
+                break
+        elif ch == "," and (len(stack) == 1 or stack[-1] == "]"):
+            # Between items of a list or root keys: a half-written nested object is dropped.
+            safe, safe_stack = i - 1, list(stack)
+    if safe < 0:
+        return None
+    candidate = text[: safe + 1].rstrip().rstrip(",") + "".join(reversed(safe_stack))
+    try:
+        value = json.loads(candidate)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 async def request_topic(topic: str, why: str = "") -> int:
     """Queue *topic* for the next curiosity cycle, which searches it even without new messages.
 
@@ -670,13 +709,24 @@ Write summary and answers in language: {language}. Never translate the quote."""
             search_results="\n\n".join(f"SOURCE {url}\n{text}" for url, text in texts.items()),
             language=settings.echo_language,
         )
-        await wait_if_generating()
-        async with _llm_semaphore:
-            raw = await llm.chat(
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2, max_tokens=settings.llm_max_tokens_goal_pursue,
-            )
-        reply = self._extract_json(raw)
+        reply: dict[str, Any] = {}
+        # Reasoning models spend part of the limit thinking: a cut answer is tried again
+        # with twice the room before it counts as a failure.
+        for room in (settings.llm_max_tokens_goal_pursue, settings.llm_max_tokens_goal_pursue * 2):
+            await wait_if_generating()
+            async with _llm_semaphore:
+                raw = await llm.chat(
+                    messages=[{"role": "user", "content": prompt}], temperature=0.2, max_tokens=room,
+                )
+            try:
+                reply = self._extract_json(raw)
+            except ValueError as exc:
+                logger.info("[Goals] answer unreadable with %d tokens (%s), retrying", room, exc)
+                continue
+            if reply.get("answers") is not None or reply.get("summary"):
+                break
+        else:
+            return "failed", "Il modello non ha dato una risposta leggibile, nemmeno con più spazio"
 
         verified = 0
         for answer in reply.get("answers") or []:
@@ -702,20 +752,27 @@ Write summary and answers in language: {language}. Never translate the quote."""
 
     @staticmethod
     def _extract_json(raw: str) -> dict:
-        """Extract JSON from LLM output that may be wrapped in markdown code fences."""
-        text = raw.strip()
-        # Strip ```json ... ``` or ``` ... ``` fences
-        if text.startswith("```"):
-            lines = text.splitlines()
-            # drop first line (```json or ```) and last line (```)
-            inner = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
-            text = inner.strip()
-        # Find first { and last }
+        """The JSON object in a model's answer, fences and reasoning around it removed.
+
+        An answer cut off by the token limit is closed where it stops, without the item it
+        was writing: what was complete is kept. Raises ValueError when nothing is usable.
+        """
+        text = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+        text = re.sub(r"^```\w*\s*|\s*```$", "", text)
         start = text.find("{")
+        if start == -1:
+            raise ValueError("no JSON object in the answer")
+        text = text[start:]
         end = text.rfind("}")
-        if start != -1 and end != -1:
-            text = text[start : end + 1]
-        return json.loads(text)
+        if end != -1:
+            try:
+                return json.loads(text[: end + 1])
+            except json.JSONDecodeError:
+                pass
+        repaired = _close_truncated_json(text)
+        if repaired is None:
+            raise ValueError("unreadable JSON in the answer")
+        return repaired
 
     # ------------------------------------------------------------------
     # Main cycle
@@ -724,9 +781,17 @@ Write summary and answers in language: {language}. Never translate the quote."""
     async def run_cycle(self, *, force: bool = False) -> int:
         """Run one curiosity cycle; return the number of new memories stored.
 
+        Its calls are charged to curiosity's own share of the background budget.
+
         Args:
             force: bypass idle/activity guards (for manual UI triggers).
         """
+        from echo.core.background_budget import Priority, background_budget  # noqa: PLC0415
+
+        with background_budget.spending(Priority.CURIOSITY):
+            return await self._run_cycle(force=force)
+
+    async def _run_cycle(self, *, force: bool = False) -> int:
         global _cycle_counter, _recently_searched, _is_running, _last_cycle_started_at, _last_completed_memory_id  # noqa: PLW0603
 
         # ── Activity record ──────────────────────────────────────────────────

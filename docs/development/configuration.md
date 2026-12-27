@@ -50,7 +50,7 @@ instead of mixing models. To switch on purpose, use `POST /api/memory/reindex`.
 | `DRIVE_SCORING_INTERVAL` | `3` | Score the drives with the model every N messages |
 | `LLM_MAX_TOOLS` | `32` | Tool schemas attached to a request |
 | `LLM_RATE_LIMIT_MIN_INTERVAL_S` | `1.1` | Pause between calls. Set `0` for providers without a strict limit |
-| `BACKGROUND_TOKEN_BUDGET_PER_HOUR` | `20000` | Ceiling for autonomous work; `0` removes it |
+| `BACKGROUND_TOKEN_BUDGET_PER_HOUR` | `100000` | Ceiling for autonomous work, prompts included; curiosity keeps 25% and consolidation 15% for themselves; `0` removes it |
 | `CALIBRATION_AUTO` | `true` | Run a calibration session when ECHO has been idle for 15 minutes |
 | `CALIBRATION_INTERVAL_H` | `20` | Hours between automatic sessions, about 14 calls each |
 

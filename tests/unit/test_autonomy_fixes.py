@@ -100,3 +100,51 @@ async def test_the_journal_writes_only_when_something_happened(db, monkeypatch, 
     # The next entry starts where this one ended.
     assert not (await growth_journal.write_entry(_pipeline([new])))["written"]
 
+
+
+CUT = (
+    '```json\n{"summary": "Le particelle sono eccitazioni di campi.",\n "answers": [\n'
+    '  {"question": 2, "answer": "Sì", "quote": "particles are excitations", "source": "u1"},\n'
+    '  {"question": 3, "answer": "L\'energia è la quantità conservata'
+)
+
+
+def test_an_answer_cut_by_the_token_limit_keeps_what_was_complete():
+    data = curiosity.CuriosityEngine._extract_json(CUT)
+    assert data["summary"].startswith("Le particelle")
+    assert data["answers"] == [{"question": 2, "answer": "Sì", "quote": "particles are excitations", "source": "u1"}]
+    assert curiosity.CuriosityEngine._extract_json('<think>{x}</think>{"a": [1, 2]}') == {"a": [1, 2]}
+    with pytest.raises(ValueError):
+        curiosity.CuriosityEngine._extract_json('{"summary": "tagl')
+
+
+async def test_a_cut_answer_is_asked_again_with_more_room(db, monkeypatch):
+    rooms = []
+
+    async def chat(messages, max_tokens, **_):
+        rooms.append(max_tokens)
+        return '{"summary": "' if len(rooms) == 1 else '{"summary": "ok", "answers": []}'
+
+    async def sources(query):
+        return {"u1": "testo"}
+
+    monkeypatch.setattr(curiosity.llm, "chat", chat)
+    monkeypatch.setattr(curiosity.CuriosityEngine, "_sources", staticmethod(sources))
+    goal = {"id": "g1", "title": "t", "description": "", "metric": {"questions": ["q?"], "answers": {}}}
+    status, result = await curiosity.CuriosityEngine()._search_for(goal, "query")
+    assert rooms == [rooms[0], rooms[0] * 2]
+    assert status == "failed" and result.startswith("ok")
+
+
+def test_curiosity_keeps_its_share_whatever_the_others_spend():
+    from echo.core.background_budget import BackgroundBudget, Priority
+
+    budget = BackgroundBudget(tokens_per_hour=100_000)
+    budget.record(95_000)  # a chatty task with no reserve of its own
+    assert not budget.can_spend(1_000, Priority.PROACTIVE)
+    assert budget.can_spend(1_000, Priority.CURIOSITY)
+    with budget.spending(Priority.CURIOSITY):
+        budget.record(24_500)
+    assert budget.spent_by(Priority.CURIOSITY) == 24_500
+    assert not budget.can_spend(1_000, Priority.CURIOSITY)  # its 25% is used up
+    assert budget.stats()["by_priority"]["curiosity"] == {"spent": 24_500, "reserved": 25_000}
