@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
-import { ChevronDown, RefreshCw } from 'lucide-react'
-import { apiFetch } from '../api'
+import { ChevronDown, PenLine, RefreshCw } from 'lucide-react'
+import { apiFetch, writeGrowthEntry } from '../api'
 import { FileView, RawToggle } from './EchoMdPanel'
 import MarkdownContent from './Markdown'
 import { Card, Notice, PageHead } from './ui'
@@ -41,6 +41,30 @@ export default function SelfGrowthPanel() {
   const [open, setOpen] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [noteError, setNoteError] = useState<string | null>(null)
+  const [writing, setWriting] = useState(false)
+  const [written, setWritten] = useState<{ ok: boolean; text: string } | null>(null)
+
+  // Entries are appended: the newest is the last dated heading.
+  const latest = (() => {
+    if (!content) return null
+    const starts = [...content.matchAll(/^## \d{4}-\d{2}-\d{2}.*$/gm)]
+    const last = starts[starts.length - 1]
+    return last?.index != null ? content.slice(last.index).trim() : null
+  })()
+
+  const write = async () => {
+    setWriting(true)
+    setWritten(null)
+    try {
+      const r = await writeGrowthEntry()
+      setWritten(r.written ? { ok: true, text: 'ECHO ha aggiunto una voce al diario.' } : { ok: false, text: r.reason ?? 'Nessuna voce scritta.' })
+      if (r.written) await load()
+    } catch (e) {
+      setWritten({ ok: false, text: `La voce non è stata scritta. ${e}` })
+    } finally {
+      setWriting(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -68,14 +92,23 @@ export default function SelfGrowthPanel() {
 
   return (
     <div className="page">
-      <PageHead title="self_growth.md" sub="Il diario che ECHO aggiorna da solo">
+      <PageHead title="self_growth.md" sub="ECHO aggiunge una voce a ogni ciclo profondo, ogni 12 ore, se è successo qualcosa">
         {readAt && <span className="text-muted">Letto alle {readAt}</span>}
         <RawToggle raw={raw} onChange={setRaw} />
         <button className="icon-btn" onClick={load} disabled={loading} aria-label="Rileggi il file" title="Rileggi">
           <RefreshCw size={15} className={loading ? 'spin' : undefined} />
         </button>
+        <button className="btn btn--primary" onClick={write} disabled={writing} title="ECHO scrive una voce su quello che è successo dall'ultima">
+          <PenLine size={15} aria-hidden />{writing ? 'ECHO sta scrivendo…' : 'Scrivi una voce ora'}
+        </button>
       </PageHead>
+      {written && <Notice tone={written.ok ? 'good' : 'info'}>{written.text}</Notice>}
       {error && <Notice tone="critical" action={<button className="btn" onClick={load}>Riprova</button>}>Il file non si è caricato. {error}</Notice>}
+      {latest && !raw && (
+        <Card title="Ultima voce" sub="La più recente in fondo al file, mostrata qui per prima">
+          <div className="chat-bubble md prose"><MarkdownContent content={latest} /></div>
+        </Card>
+      )}
       {content != null ? <FileView content={content} raw={raw} /> : !error && <div className="loading">Caricamento…</div>}
 
       <Card title="Note sulle modifiche" sub={notes.length ? `${notes.length} note, dalla più recente` : 'Le scrive ECHO quando cambia qualcosa in sé stesso'}>

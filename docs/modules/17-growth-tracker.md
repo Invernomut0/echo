@@ -48,6 +48,14 @@ growth_score = (
 
 ---
 
+## Growth journal
+
+`notes/self_growth.md` (page **Crescita**) gets one dated entry per deep cycle, every 12 hours,
+written by ECHO from what happened since the previous entry: conversations, new beliefs, goals
+and their attempts, its own research, trials on itself and artworks. With nothing new there is
+no entry. **Scrivi una voce ora** on the page (`POST /api/consolidation/self-growth/write`)
+writes one at once. Source: `src/echo/self_model/growth_journal.py`.
+
 ## Growth Reports (Deep-Sleep)
 
 Every 100 interactions during deep-sleep consolidation:

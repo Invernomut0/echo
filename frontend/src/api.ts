@@ -920,6 +920,8 @@ export interface CycleRecord {
 export interface CuriosityActivity {
   is_running: boolean
   recently_searched: string[]
+  /** Topics asked for, by ECHO or from this page, searched at the next cycle. */
+  requested?: { topic: string; why: string; at: string }[]
   stats: {
     total_cycles: number
     completed: number
@@ -1415,4 +1417,20 @@ export async function createArtwork(kind: ArtworkKind, theme: string): Promise<v
 export async function deleteArtwork(id: string): Promise<void> {
   const r = await apiFetch(`${BASE}/gallery/${id}`, { method: 'DELETE' })
   if (!r.ok) throw new Error(`gallery delete: ${r.status}`)
+}
+
+export async function requestResearch(topic: string, why = ''): Promise<number> {
+  const r = await apiFetch(`${BASE}/curiosity/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topic, why }),
+  })
+  if (!r.ok) throw new Error(`curiosity request: ${r.status}`)
+  return (await r.json()).queued
+}
+
+export async function writeGrowthEntry(): Promise<{ written: boolean; reason?: string; entry?: string }> {
+  const r = await apiFetch(`${BASE}/consolidation/self-growth/write`, { method: 'POST' })
+  if (!r.ok) throw new Error(`self-growth write: ${r.status}`)
+  return r.json()
 }

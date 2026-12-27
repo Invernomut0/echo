@@ -157,6 +157,9 @@ class Settings(BaseSettings):
     evolution_idle_minutes: int = Field(default=15, ge=1)
     # Optional second model for writing code; empty = the chat model.
     evolution_code_model: str = ""
+    # Longest a single step of a trial may take: one evaluation, one check (tests, mypy,
+    # frontend build, start) or one model call. A local model writing code is slow.
+    evolution_timeout_s: float = Field(default=3600.0, ge=60.0)
 
     # What ECHO may tune by itself (see echo.evolution.params for the bounds).
     recall_results: int = 5              # memories fetched from each store

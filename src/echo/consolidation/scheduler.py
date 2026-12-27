@@ -671,6 +671,15 @@ class ConsolidationScheduler:
         except Exception as exc:  # noqa: BLE001
             logger.warning("echo.md review (REM) failed: %s", exc)
 
+        # Growth journal: one entry per deep cycle, when something happened
+        try:
+            from echo.core.pipeline import pipeline as _pl_journal  # noqa: PLC0415
+            from echo.self_model.growth_journal import write_entry  # noqa: PLC0415
+            if _pl_journal._ready:
+                await write_entry(_pl_journal)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Growth journal entry failed: %s", exc)
+
         # Growth report generation (deep-sleep milestone)
         try:
             from echo.learning.growth_tracker import growth_tracker as _gt  # noqa: PLC0415

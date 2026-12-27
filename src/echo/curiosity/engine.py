@@ -68,6 +68,12 @@ _GOAL_CYCLE_COOLDOWN: float = 3600.0  # 1 hour between goal cycles
 # ~5 hours and never finished; 2 keeps the token cost bounded while letting
 # goals actually converge.
 _MAX_PURSUITS_PER_CYCLE: int = 2
+# Without a completed search for this long, ECHO searches anyway: the background budget
+# and the wait for a new message are there to keep it quiet, not to keep it silent forever.
+_STARVATION_S: float = 2 * 3600.0
+_KEPT_ACTIVITY: int = 60  # cycles kept across restarts
+_REQUESTS_KEY = "curiosity_requests"
+_FIRST_SEARCH_KEY = "goal_first_search"
 _MAX_CURIOUS_GOALS: int = 2
 
 # Global minimum interval between any two curiosity cycles.
@@ -204,6 +210,53 @@ def _is_duplicate_text(new_content: str, existing: list[MemoryEntry]) -> bool:
 # ---------------------------------------------------------------------------
 # Engine
 # ---------------------------------------------------------------------------
+
+async def request_topic(topic: str, why: str = "") -> int:
+    """Queue *topic* for the next curiosity cycle, which searches it even without new messages.
+
+    Returns how many topics are waiting.
+    """
+    topic = " ".join(topic.split())[:200]
+    queued: list[dict[str, str]] = await runtime_state.load(_REQUESTS_KEY, [])
+    if topic and all(q["topic"].lower() != topic.lower() for q in queued):
+        queued.append({"topic": topic, "why": why[:300], "at": datetime.now(timezone.utc).isoformat()})
+        await runtime_state.save(_REQUESTS_KEY, queued[-10:])
+    return len(queued[-10:])
+
+
+async def requested_topics() -> list[dict[str, str]]:
+    return list(await runtime_state.load(_REQUESTS_KEY, []))
+
+
+async def _drop_requests(done: list[str]) -> None:
+    queued: list[dict[str, str]] = await runtime_state.load(_REQUESTS_KEY, [])
+    await runtime_state.save(_REQUESTS_KEY, [q for q in queued if q["topic"] not in done])
+
+
+async def restore_activity() -> None:
+    """Bring back the cycles of before the last restart, for the page and the counters."""
+    if _activity_log:
+        return
+    saved = await runtime_state.load("curiosity_activity", [])
+    _activity_log.extend(r for r in saved if r.get("status") != "running")
+
+
+async def _persist_activity() -> None:
+    await runtime_state.save("curiosity_activity", _activity_log[-_KEPT_ACTIVITY:])
+
+
+async def _profile_topics(n: int) -> list[str]:
+    """Topics of ECHO's interest profile not searched in the last hour, best first."""
+    import time as _t  # noqa: PLC0415
+
+    from echo.curiosity.interest_profile import interest_profile  # noqa: PLC0415
+
+    fresh = [
+        p["topic"] for p in await interest_profile.primary_interests(n=10)
+        if _t.monotonic() - _recently_searched.get(p["topic"], -1e9) >= _RECENTLY_SEARCHED_TTL
+    ]
+    return fresh[:n]
+
 
 class CuriosityEngine:
     """Autonomous idle-time knowledge acquisition for ECHO."""
@@ -503,10 +556,16 @@ Write summary and answers in language: {language}. Never translate the quote."""
                     await self._close_goal(goal, "abandoned", str(item.get("why") or "")[:300])
                     mine.remove(goal)
 
-            first_search: dict[str, str] = {}
+            # Goals ECHO set itself in conversation come with their first search.
+            first_search: dict[str, str] = {
+                goal_id: query for goal_id, query in (await runtime_state.load(_FIRST_SEARCH_KEY, {})).items()
+                if any(g["id"] == goal_id for g in mine)
+            }
+            await runtime_state.save(_FIRST_SEARCH_KEY, {})
+            planned_before = dict(first_search)
             for item in plan.get("new_goals") or []:
                 # One at a time, and never all the places: ECHO's defects need some too.
-                if first_search or len(mine) >= _MAX_CURIOUS_GOALS:
+                if len(first_search) > len(planned_before) or len(mine) >= _MAX_CURIOUS_GOALS:
                     break
                 questions = [str(q).strip() for q in item.get("questions") or [] if str(q).strip()]
                 title = str(item.get("title") or "").strip()
@@ -726,9 +785,23 @@ Write summary and answers in language: {language}. Never translate the quote."""
             if not settings.curiosity_enabled:
                 return _done("skipped", "disabled")
 
+            recent_memories = await self._episodic.get_all(limit=20)
+
+            # Goals first, before the budget and anything that needs a new message from the
+            # user: an agent whose goals wait for someone to talk to it has none of its own.
+            # The hour between goal cycles is their budget.
+            if not _ua() and await runtime_state.seconds_since("goal_cycle") >= _GOAL_CYCLE_COOLDOWN:
+                await runtime_state.mark("goal_cycle")
+                await self._run_goal_cycle(recent_memories)
+
+            # Searches asked for (by ECHO with a tool, or from the page) and a long silence
+            # both get past the budget and the wait for a new message.
+            starving = await runtime_state.seconds_since("curiosity_completed") > _STARVATION_S
+            requested = [q["topic"] for q in await requested_topics()][:max(1, settings.curiosity_max_topics)]
+
             # Guard: global background token budget (bypassed by force=True).
             # A full cycle costs roughly topic extraction + goal reflect + pursue.
-            if not force:
+            if not force and not starving and not requested:
                 from echo.core.background_budget import (  # noqa: PLC0415
                     background_budget,
                     Priority,
@@ -738,14 +811,6 @@ Write summary and answers in language: {language}. Never translate the quote."""
                     logger.debug("Curiosity skipped — background token budget exhausted")
                     return _done("skipped", "background_budget_exhausted")
 
-            # 1. Load recent episodic memories
-            recent_memories = await self._episodic.get_all(limit=20)
-
-            # Goals first, before anything that needs a new message from the user: an
-            # agent whose goals wait for someone to talk to it has none of its own.
-            if not _ua() and await runtime_state.seconds_since("goal_cycle") >= _GOAL_CYCLE_COOLDOWN:
-                await runtime_state.mark("goal_cycle")
-                await self._run_goal_cycle(recent_memories)
             if not recent_memories:
                 logger.debug("Curiosity skipped — no episodic memories yet")
                 return _done("skipped", "no_episodic_memories")
@@ -755,7 +820,12 @@ Write summary and answers in language: {language}. Never translate the quote."""
             # saturates at 20, so a count comparison became permanently true once the
             # store reached 20 entries and silently killed curiosity — and with it the
             # goal cycle below — for the rest of the process's life.
-            if not force and recent_memories[0].id == _last_completed_memory_id:
+            explore_profile = False
+            if not force and not requested and recent_memories[0].id == _last_completed_memory_id:
+                explore_profile = starving
+            if explore_profile:
+                logger.info("Curiosity: nothing new to talk about for a while, exploring interests")
+            elif not force and not requested and recent_memories[0].id == _last_completed_memory_id:
                 logger.debug(
                     "Curiosity skipped — no new memory since last cycle (%s)",
                     (_last_completed_memory_id or "")[:8],
@@ -771,7 +841,7 @@ Write summary and answers in language: {language}. Never translate the quote."""
             record["idle_seconds"] = round(idle_seconds, 1)
             threshold = settings.curiosity_idle_threshold_seconds
 
-            if not force and idle_seconds < threshold:
+            if not force and not requested and idle_seconds < threshold:
                 logger.debug(
                     "Curiosity skipped — last interaction %.0fs ago (threshold %ds)",
                     idle_seconds,
@@ -786,7 +856,12 @@ Write summary and answers in language: {language}. Never translate the quote."""
 
             # 3. Extract topics (or use ZPD topics every N cycles)
             _is_zpd_cycle = (_cycle_counter % _ZPD_EVERY_N_CYCLES == (_ZPD_EVERY_N_CYCLES - 1))
-            if _is_zpd_cycle:
+            if requested:
+                topics = requested
+                logger.info("Curiosity: searching requested topics %s", topics)
+            elif explore_profile and (profile := await _profile_topics(max(1, settings.curiosity_max_topics))):
+                topics = profile
+            elif _is_zpd_cycle:
                 try:
                     from echo.curiosity.interest_profile import interest_profile as _ip  # noqa: PLC0415
                     from echo.core.user_activity import is_active as _ua2  # noqa: PLC0415
@@ -824,7 +899,7 @@ Write summary and answers in language: {language}. Never translate the quote."""
                 t: ts for t, ts in _recently_searched.items()
                 if _now_mono2 - ts < _RECENTLY_SEARCHED_TTL
             }
-            fresh_topics = [t for t in topics if t not in _recently_searched]
+            fresh_topics = [t for t in topics if t in requested or t not in _recently_searched]
             record["topics_searched"] = fresh_topics
             if not fresh_topics:
                 logger.debug("Curiosity skipped — all topics recently searched: %s", topics)
@@ -1014,6 +1089,9 @@ Write summary and answers in language: {language}. Never translate the quote."""
             # 7. Increment cycle counter + record memory snapshot
             _cycle_counter += 1
             _last_completed_memory_id = recent_memories[0].id
+            await runtime_state.mark("curiosity_completed")
+            if requested:
+                await _drop_requests(requested)
 
             logger.info(
                 "Curiosity cycle done: %d new memories (topics: %s)",
@@ -1028,3 +1106,7 @@ Write summary and answers in language: {language}. Never translate the quote."""
             raise
         finally:
             _is_running = False
+            try:
+                await _persist_activity()
+            except Exception:  # noqa: BLE001 — the page loses history, the cycle is done
+                logger.warning("Could not save the curiosity activity", exc_info=True)

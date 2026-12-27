@@ -39,7 +39,6 @@ from echo.self_modification.sandbox import sandboxed
 logger = logging.getLogger(__name__)
 
 Records = list[dict[str, Any]]
-_TIMEOUT_S = 3600.0
 # All a trial needs to know: which model answers, and how. The code under trial may have been
 # written by a model, so it gets the key of that provider and nothing else.
 _NEEDED = ("LLM_", "LM_STUDIO_", "OLLAMA_", "ECHO_LANGUAGE", "MAX_", "AGENT_ROUTING", "HF_EMBEDDING_")
@@ -157,8 +156,10 @@ async def _supervise(proc: asyncio.subprocess.Process) -> None:
                 return
             if not frozen:
                 spent += time.monotonic() - started
-            if spent > _TIMEOUT_S:
-                raise RuntimeError(f"evaluation took more than {_TIMEOUT_S / 60:.0f} minutes")
+            if spent > settings.evolution_timeout_s:
+                raise RuntimeError(
+                    f"evaluation took more than {settings.evolution_timeout_s / 60:.0f} minutes"
+                )
             if is_active() != frozen:
                 frozen = not frozen
                 _signal(proc, signal.SIGSTOP if frozen else signal.SIGCONT)

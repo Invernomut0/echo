@@ -118,6 +118,8 @@ class Evolution:
         self._started = time.monotonic()
         # A request and the record of it must not be seen one without the other.
         self._handover = asyncio.Lock()
+        # trial id → goal actions shown as "in corso" while it runs
+        self._goal_actions: dict[str, list[str]] = {}
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -234,7 +236,7 @@ class Evolution:
         self.agenda = await agenda.build(current, self._pipeline.meta_state.drives)
         await self.adopt_goals()
         can_code = settings.self_modification_enabled and await self.code_problem() is None
-        for item in self.agenda:
+        for item in await self._goals_first(self.agenda):
             lever = pick_lever(item, await self._tried(item.area), can_code)
             if lever is None:
                 continue
@@ -292,7 +294,7 @@ class Evolution:
                     for name, s in params.SPECS.items()
                 ),
                 tried="\n".join(f"- {t.title}: {t.reason}" for t in past[:8]) or "(niente)",
-            )}], temperature=0.5, max_tokens=6000)
+            )}], temperature=0.5, max_tokens=6000, timeout_s=settings.evolution_timeout_s)
             plan = parse_json(reply)
             try:
                 changes = params.clean(dict(plan.get("modifiche") or {}))
@@ -316,6 +318,7 @@ class Evolution:
         title, hypothesis, after = await self._propose(item)
         before = {name: params.current()[name] for name in after}
         trial = await store.add_trial("params", item.area, title, hypothesis)
+        await self._start_on_goal(trial, item.area, title)
         await store.update_trial(trial, change={"before": before, "after": after})
 
         first = await self._evaluate("Provo la modifica", after)
@@ -343,6 +346,7 @@ class Evolution:
 
     async def _try_code(self, item: Opportunity, current: fitness.Records) -> None:
         trial = await store.add_trial("code", item.area, item.title, "")
+        await self._start_on_goal(trial, item.area, item.title)
         tried = "\n".join(f"- {t.title}: {t.reason[:300]}" for t in (await self._tried(item.area))[:5])
         branch = f"echo/auto/{trial}"
         async with git_ops.isolated_worktree(branch) as tree:
@@ -549,16 +553,49 @@ class Evolution:
             own.append(goal)
             active.append(goal)
 
-    async def _note_on_goal(self, row: TrialRow) -> None:
+    async def _goals_first(self, items: list[Opportunity]) -> list[Opportunity]:
+        """The agenda with the problems ECHO made goals of first: a goal nobody works on
+        only waits to expire."""
+        from echo.memory.goals import goal_store  # noqa: PLC0415
+
+        tags = {t for g in await goal_store.list_active() if "evolution" in g["tags"] for t in g["tags"]}
+        return sorted(items, key=lambda i: f"area:{i.area}" not in tags)  # stable: score order stays
+
+    async def _start_on_goal(self, trial_id: str, area: str, title: str) -> None:
+        """Show the trial on its goal while it runs; it is settled when the trial closes."""
         from echo.memory.goals import goal_store  # noqa: PLC0415
 
         for goal in await goal_store.list_active():
+            if f"area:{area}" in goal["tags"]:
+                action = await goal_store.add_action(
+                    goal["id"], description=f"Prova: {title}", result="In corso…", status="pending"
+                )
+                if action:
+                    self._goal_actions.setdefault(trial_id, []).append(action["id"])
+
+    async def _note_on_goal(self, row: TrialRow) -> None:
+        from echo.memory.goals import goal_store  # noqa: PLC0415
+
+        started = self._goal_actions.pop(row.id, [])
+        status = "done" if row.status == "promoted" else "failed"
+        for action_id in started:
+            await goal_store.update_action(action_id, status, row.reason[:400])
+        for goal in await goal_store.list_active():
             if f"area:{row.area}" not in goal["tags"]:
                 continue
-            await goal_store.add_action(
-                goal["id"], description=f"Prova: {row.title}", result=row.reason[:400],
-                status="done" if row.status == "promoted" else "failed",
-            )
+            if started:
+                continue
+            # After a restart the running action is no longer known by id.
+            waiting = [a for a in goal["actions"]
+                       if a["status"] == "pending" and a["description"] == f"Prova: {row.title}"]
+            if waiting:
+                for a in waiting:
+                    await goal_store.update_action(a["id"], status, row.reason[:400])
+            else:
+                await goal_store.add_action(
+                    goal["id"], description=f"Prova: {row.title}", result=row.reason[:400],
+                    status=status,
+                )
             if row.status in ("promoted", "rolled_back"):
                 await goal_store.set_metric(goal["id"], {
                     **goal["metric"], "since": store.now(), "attempted": row.status == "promoted",

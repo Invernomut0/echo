@@ -5,12 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from echo.curiosity.engine import (
-    CuriosityEngine,
-    _activity_log,
-    _is_running,
-    _recently_searched,
-)
+from echo.curiosity import engine as _module
+from echo.curiosity.engine import CuriosityEngine, _activity_log, request_topic, requested_topics
 
 router = APIRouter(prefix="/api/curiosity", tags=["curiosity"])
 
@@ -27,8 +23,10 @@ async def get_activity(limit: int = Query(default=50, ge=1, le=200)):
     completed = sum(1 for c in _activity_log if c.get("status") == "completed")
     skipped = sum(1 for c in _activity_log if c.get("status") == "skipped")
     return {
-        "is_running": _is_running,
-        "recently_searched": sorted(_recently_searched),
+        # Read from the module: both names are rebound while a cycle runs.
+        "is_running": _module._is_running,
+        "recently_searched": sorted(_module._recently_searched),
+        "requested": await requested_topics(),
         "stats": {
             "total_cycles": total_cycles,
             "completed": completed,
@@ -39,10 +37,23 @@ async def get_activity(limit: int = Query(default=50, ge=1, le=200)):
     }
 
 
+class ResearchRequest(BaseModel):
+    topic: str
+    why: str = ""
+
+
+@router.post("/request")
+async def request_research(body: ResearchRequest):
+    """Queue a topic: the next cycle searches it even if nothing new was said."""
+    if not body.topic.strip():
+        raise HTTPException(status_code=422, detail="Empty topic")
+    return {"queued": await request_topic(body.topic, body.why)}
+
+
 @router.post("/trigger")
 async def trigger_cycle():
     """Manually trigger one curiosity cycle — bypasses idle and activity guards."""
-    if _is_running:
+    if _module._is_running:
         return {"status": "already_running", "stored": 0}
     stored = await _engine.run_cycle(force=True)
     return {"status": "completed", "stored": stored}

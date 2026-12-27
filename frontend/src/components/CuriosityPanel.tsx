@@ -4,6 +4,7 @@ import { ChevronDown, Compass, ExternalLink, Search, Star, X } from 'lucide-reac
 import {
   fetchCuriosityActivity,
   guideTopics,
+  requestResearch,
   submitStimulusFeedback,
   triggerCuriosityCycle,
   type CuriosityActivity,
@@ -33,6 +34,20 @@ const STATUS: Record<CycleRecord['status'], { label: string; dot: string }> = {
 }
 
 const POLL_MS = 8_000
+
+const SKIPS: [RegExp, string][] = [
+  [/^background_budget_exhausted/, 'budget di token in background esaurito'],
+  [/^no_new_memories/, 'nessun messaggio nuovo dall’ultima ricerca'],
+  [/^no_episodic_memories/, 'ancora nessuna conversazione'],
+  [/^not_idle/, 'conversazione troppo recente'],
+  [/^user_session_active/, 'stavi usando ECHO'],
+  [/^no_topics_extracted/, 'nessun argomento trovato'],
+  [/^all_topics_recently_searched/, 'argomenti già cercati nell’ultima ora'],
+  [/^previous_cycle_running/, 'un’altra ricerca era in corso'],
+  [/^min_interval/, 'troppo presto dopo l’ultima'],
+  [/^disabled/, 'curiosità disattivata'],
+]
+const skipText = (reason: string) => SKIPS.find(([re]) => re.test(reason))?.[1] ?? reason
 
 function duration(start: string, end: string | null): string {
   return end ? fmtMs(new Date(end).getTime() - new Date(start).getTime()) : 'in corso'
@@ -121,7 +136,7 @@ function CycleRow({ cycle }: { cycle: CycleRecord }) {
         <span className={`dot ${st.dot}`} aria-hidden />
         <span className="row-main">
           {topics.length ? topics.join(' · ') : 'Nessun argomento'}
-          <small>{st.label}{cycle.skip_reason ? `: ${cycle.skip_reason}` : done ? `, ${cycle.total_stored} salvati su ${cycle.total_found} trovati` : ''}</small>
+          <small>{st.label}{cycle.skip_reason ? `: ${skipText(cycle.skip_reason)}` : done ? `, ${cycle.total_stored} salvati su ${cycle.total_found} trovati` : ''}</small>
         </span>
         <span className="row-meta">{fmtWhen(cycle.started_at)} · {duration(cycle.started_at, cycle.finished_at)}</span>
         <ChevronDown size={15} className="chev" aria-hidden />
@@ -214,6 +229,19 @@ export default function CuriosityPanel() {
     try { await submitStimulusFeedback(id, score); refreshProfile() } catch { /* idem */ }
   }
 
+  const [topic, setTopic] = useState('')
+  const queue = async (e: React.FormEvent) => {
+    e.preventDefault()
+    try {
+      await requestResearch(topic.trim(), 'chiesto dalla pagina Curiosità')
+      setTopic('')
+      setMessage({ ok: true, text: 'In coda: ECHO lo cerca alla prossima ricerca, quando non lo stai usando.' })
+      load()
+    } catch (err) {
+      setMessage({ ok: false, text: `Non è stato messo in coda. ${err}` })
+    }
+  }
+
   const running = triggering || Boolean(data?.is_running)
   const zpd = profile?.zpd_topics ?? []
 
@@ -243,6 +271,19 @@ export default function CuriosityPanel() {
           <Interests topics={profile?.primary_interests ?? []} onExclude={exclude} />
         </div>
         <div className="stack" style={{ '--span': 5 } as React.CSSProperties}>
+          <Card title="Da cercare" sub="Argomenti in coda: la prossima ricerca li cerca anche senza messaggi nuovi">
+            <form className="input-row" onSubmit={queue}>
+              <input className="input" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Un argomento, per esempio «spiking neural networks»" aria-label="Argomento da cercare" />
+              <button className="btn" disabled={!topic.trim()}><Search size={15} aria-hidden />In coda</button>
+            </form>
+            {(data?.requested ?? []).length > 0 && (
+              <ul className="rows queue">
+                {data!.requested!.map((q) => (
+                  <li key={q.topic} className="row"><span className="row-main">{q.topic}{q.why && <small>{q.why}</small>}</span><span className="row-meta">{fmtWhen(q.at)}</span></li>
+                ))}
+              </ul>
+            )}
+          </Card>
           <Pending findings={findings} onFeedback={rate} />
           {zpd.length > 0 && (
             <Card title="Da esplorare" sub="Argomenti vicini ai tuoi interessi">

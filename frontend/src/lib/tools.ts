@@ -1,6 +1,6 @@
 import {
   BookOpen, CalendarClock, Clock, Dna, FilePen, FileSearch, FileText, FolderTree, Gauge, GitBranch, Globe,
-  ListChecks, Palette, Search, Terminal, Wrench,
+  ListChecks, Palette, Search, Target, Terminal, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -47,6 +47,9 @@ const KNOWN: Record<string, [string, LucideIcon]> = {
   predict: ['Registra una previsione', Gauge],
   gallery_draw: ['Disegna un’opera', Palette],
   gallery_list: ['Guarda la sua galleria', Palette],
+  curiosity_research: ['Mette in coda una ricerca', Search],
+  goal_create: ['Si dà un obiettivo', Target],
+  goals_list: ['Guarda i suoi obiettivi', Target],
   list_beliefs: ['Rilegge le sue convinzioni', BookOpen],
   evolution_status: ['Guarda come sta cambiando', Dna],
   evolution_suggest: ['Si propone un miglioramento', Dna],

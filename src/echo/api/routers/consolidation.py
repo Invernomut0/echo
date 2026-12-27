@@ -108,6 +108,14 @@ async def get_self_growth():
     return {"content": content}
 
 
+@router.post("/self-growth/write")
+async def write_self_growth():
+    """Write a journal entry now from what happened since the last one."""
+    from echo.self_model.growth_journal import write_entry  # noqa: PLC0415
+
+    return await write_entry(pipeline, force=True)
+
+
 # ---------------------------------------------------------------------------
 # notes/ — individual commit/change notes written by the self-mod engine
 # ---------------------------------------------------------------------------

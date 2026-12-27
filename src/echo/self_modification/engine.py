@@ -361,7 +361,7 @@ async def write_change(
     plan = parse_json(await llm.chat(
         [{"role": "user", "content": _LOCATE.format(
             problem=problem, tried=tried or "(nothing)", listing=listing(tree))}],
-        temperature=0.2, max_tokens=8000, model=model,
+        temperature=0.2, max_tokens=8000, model=model, timeout_s=settings.evolution_timeout_s,
     ))
     files = [str(f) for f in plan.get("files") or []][:4]
     if files:
@@ -382,7 +382,10 @@ async def write_change(
     failure = ""
     for attempt in range(1, _ATTEMPTS + 1):
         report(f"Scrivo la modifica, tentativo {attempt} di {_ATTEMPTS}")
-        reply = await llm.chat(messages, temperature=0.2, max_tokens=20_000, model=model)
+        reply = await llm.chat(
+            messages, temperature=0.2, max_tokens=20_000, model=model,
+            timeout_s=settings.evolution_timeout_s,
+        )
         before: dict[str, str | None] = {}
         try:
             change = parse_change(reply)

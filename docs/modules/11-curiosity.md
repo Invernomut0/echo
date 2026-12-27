@@ -60,6 +60,25 @@ async def tick(self):
 
 ---
 
+## When it searches
+
+The light cycle (every 15 minutes) runs a curiosity cycle while nobody is using ECHO:
+
+1. **Goals first.** At most once an hour, before anything else and outside the background
+   budget, ECHO reviews its goals, may set a new one and searches for the open questions of
+   up to two. Each attempt is logged on the goal.
+2. **Requested topics.** Topics queued with the tool `echo__curiosity_research` or from the
+   page (*Da cercare*, `POST /api/curiosity/request`) are searched at the next cycle, even
+   without new messages and outside the budget.
+3. **New conversations.** Otherwise a search needs a message since the last one, 15 idle
+   minutes and 30% of the hourly background budget left.
+4. **Long silence.** With no completed search for two hours, ECHO searches anyway, starting
+   from its interest profile: neither the budget nor the lack of new messages can keep it
+   silent for good.
+
+ECHO also has `echo__goal_create` (a goal with 2–3 questions and a first search) and
+`echo__goals_list`. The cycles are kept across restarts (the last 60).
+
 ## Idle Guard
 
 ```python

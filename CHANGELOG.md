@@ -9,6 +9,16 @@ Format: [version] — date, grouped by category.
 
 ### Added
 
+- `EVOLUTION_TIMEOUT_S` (default 3600): the longest an evaluation, a check (tests, mypy,
+  frontend build) or a model call of a trial may take. Model calls used to give up after 300 s
+  of silence and the checks after 5–10 minutes.
+- Growth journal: ECHO adds a dated entry to `notes/self_growth.md` at every deep cycle, from
+  what happened since the last one; **Scrivi una voce ora** on the page, and the latest entry
+  shown first.
+- Tools `echo__curiosity_research`, `echo__goal_create` and `echo__goals_list`: what ECHO is
+  curious about becomes a search or a goal, instead of a note nothing acts on. Topics can be
+  queued from the Curiosità page too.
+
 - **Galleria.** ECHO draws self-portraits, images of ideas and free paintings, each kept with its
   own title and explanation, the theme, its mood while drawing and the model. It draws in SVG with
   the chat model, so no image model is needed. Start one from the studio on the page, ask in chat
@@ -26,6 +36,13 @@ Format: [version] — date, grouped by category.
 - `styles.css` keeps only the markdown styles; about 1,800 lines of unused rules are gone.
 
 ### Fixed
+
+- Curiosity never searched: its own `heartbeat-echo` task used the whole hourly background
+  budget, and without a new message every cycle was skipped. Goals now come first, outside the
+  budget; queued topics and two hours without a search get past both checks. Its history
+  survives restarts, the page knew no cycle after one and always said "In attesa".
+- Goals of the evolution never got an action: trials worked on other problems. They now start
+  with the problems that are goals and log each trial on its goal while it runs.
 
 - Attività pianificate: "Personalizzata" never showed its fields; schedules and types are in
   Italian words ("Ogni giorno alle 4:00"); a failed creation is reported.

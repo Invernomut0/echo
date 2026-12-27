@@ -531,6 +531,10 @@ Returns curiosity cycle history and activity statistics.
 
 ---
 
+#### `POST /api/curiosity/request`
+Body `{"topic": "...", "why": ""}`. Queues a topic for the next cycle, which searches it even
+without new messages. `GET /api/curiosity/activity` lists the queue under `requested`.
+
 #### `POST /api/curiosity/trigger`
 
 Manually triggers one curiosity cycle (ignores idle guard).
@@ -680,6 +684,10 @@ Returns the current content of ECHO's self-maintained personality file (`data/ec
 ```
 
 ---
+
+#### `POST /api/consolidation/self-growth/write`
+Writes a growth journal entry now. Returns `{"written": true, "entry": "..."}` or
+`{"written": false, "reason": "..."}`.
 
 #### `POST /api/consolidation/echo-md/review`
 

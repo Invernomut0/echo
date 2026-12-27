@@ -69,6 +69,7 @@ See [Performance](performance.md) for what each one costs.
 | `EVOLUTION_MAX_TRIALS_PER_DAY` | `4` | Each is from 40 to 160 messages, not counted in the background budget |
 | `EVOLUTION_IDLE_MINUTES` | `15` | Quiet time before a trial starts |
 | `EVOLUTION_CODE_MODEL` | empty | Another model of the same provider for writing code |
+| `EVOLUTION_TIMEOUT_S` | `3600` | Longest one step of a trial may take: an evaluation, a check (tests, mypy, frontend build) or one model call. Raise it for slow local models |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | empty | Empty lets anyone who finds the bot use it |
 
 External tools are listed in `data/mcp.json`.

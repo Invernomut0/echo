@@ -66,6 +66,13 @@ class ChatRequest:
     model: str | None = None
     tools: list[dict[str, Any]] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
+    # Seconds the model may stay silent, when this call needs longer than llm_read_timeout_s
+    timeout_s: float | None = None
+
+    def http_timeout(self) -> httpx.Timeout | None:
+        if self.timeout_s is None:
+            return None
+        return httpx.Timeout(connect=10.0, read=self.timeout_s, write=60.0, pool=10.0)
 
 
 @dataclass
@@ -205,6 +212,8 @@ class OpenAIProvider:
             "stream": True,
             **request.extra,
         }
+        if request.timeout_s is not None:
+            kwargs["timeout"] = request.http_timeout()
         if request.tools:
             kwargs |= {"tools": request.tools, "tool_choice": "auto"}
         try:
@@ -378,7 +387,8 @@ class AnthropicProvider:
         arguments: dict[int, str] = {}
         usage = Usage()
         async with http_client.stream(
-            "POST", f"{_ANTHROPIC_URL}/messages", headers=self._headers(), json=body
+            "POST", f"{_ANTHROPIC_URL}/messages", headers=self._headers(), json=body,
+            timeout=request.http_timeout() or httpx.USE_CLIENT_DEFAULT,
         ) as response:
             if response.status_code >= 400:
                 await response.aread()

@@ -222,9 +222,10 @@ class LLMClient:
         max_tokens: int = 1024,
         model: str | None = None,
         extra: dict[str, Any] | None = None,
+        timeout_s: float | None = None,
     ) -> str:
-        """Return the complete reply to *messages*."""
-        request = ChatRequest(messages, temperature, max_tokens, model, extra=extra or {})
+        """Return the complete reply to *messages*; *timeout_s* overrides the read timeout."""
+        request = ChatRequest(messages, temperature, max_tokens, model, extra=extra or {}, timeout_s=timeout_s)
         return "".join([d async for d in self._round(request) if isinstance(d, str)])
 
     async def stream_chat(

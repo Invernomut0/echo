@@ -19,6 +19,14 @@ Start ECHO with `./start.sh`, which also starts the guard. Changes to the code n
 `dev` extra (installed by `start.sh`) and no uncommitted changes in `src/echo`: a trial starts from
 the last commit.
 
+Each step of a trial (an evaluation, a check, one model call while writing code) may take up
+to `EVOLUTION_TIMEOUT_S` seconds, one hour by default. A trial is interrupted, and recorded as
+such, when ECHO restarts or reloads while it runs: in development `uvicorn --reload` does it at
+every saved file.
+
+Trials start with the problems ECHO made goals of, and each one shows on its goal as an action,
+*in corso* while it runs and then with its result.
+
 A trial replays 40 messages, or up to four times as many if the first round is promising. It
 starts when ECHO has been idle for 15 minutes and freezes while you are talking to it.
 

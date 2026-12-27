@@ -23,6 +23,7 @@ from pathlib import Path
 
 import httpx
 
+from echo.core.config import settings
 from echo.core.revision import ROOT as REPO_ROOT
 from echo.core.subprocess_env import child_env
 from echo.self_modification.sandbox import sandboxed
@@ -183,7 +184,7 @@ async def run_pytest(tree: Path, *paths: str) -> str | None:
     return await _check(tree, "tests", [
         sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
         "-m", "not integration and not e2e", *paths,
-    ], 600.0)
+    ], settings.evolution_timeout_s)
 
 
 async def run_gates(tree: Path, paths: list[str]) -> str | None:
@@ -194,7 +195,7 @@ async def run_gates(tree: Path, paths: list[str]) -> str | None:
                 "--ignore", "B008,B905", *python]
         problem = (
             await _check(tree, "ruff", ruff, 60.0)
-            or await _check(tree, "mypy", [sys.executable, "-m", "mypy"], 600.0)
+            or await _check(tree, "mypy", [sys.executable, "-m", "mypy"], settings.evolution_timeout_s)
             # Apart, so that a new test cannot interfere with the existing ones.
             or await run_pytest(tree, "tests", "--ignore=tests/autonomous")
             or await _run_own_tests(tree)
@@ -209,7 +210,10 @@ async def run_gates(tree: Path, paths: list[str]) -> str | None:
         npm = shutil.which("npm")
         if npm is None:
             return "frontend build failed: npm not found"
-        return await _check(tree, "frontend build", [npm, "run", "build"], 300.0, tree / "frontend")
+        return await _check(
+            tree, "frontend build", [npm, "run", "build"], settings.evolution_timeout_s,
+            tree / "frontend",
+        )
     return None
 
 

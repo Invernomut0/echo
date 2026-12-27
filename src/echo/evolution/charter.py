@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from echo.core import runtime_state
+from echo.core.config import settings
 from echo.evolution import store
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,7 @@ class Charter:
                 values="\n".join(f"- {v['name']}: {v['text']}" for v in self.values),
                 evidence=evidence or "(niente di rilevante)",
             )}],
-            temperature=0.4, max_tokens=4096,
+            temperature=0.4, max_tokens=4096, timeout_s=settings.evolution_timeout_s,
         )
         plan = parse_json(reply)
         values = revised(self.values, plan)
