@@ -1,7 +1,7 @@
 {
   "name": "echo-frontend",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite --no-open",
@@ -10,6 +10,8 @@
     "lint": "eslint src"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@types/react-syntax-highlighter": "^15.5.13",
     "clsx": "^2.1.1",
     "d3": "^7.9.0",

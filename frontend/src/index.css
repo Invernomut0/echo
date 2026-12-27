@@ -49,6 +49,9 @@
   --critical: #dc3c3d;
   --critical-text: #f08a8a;
 
+  --font-text: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+
   --radius: 8px;
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -61,7 +64,7 @@
 body {
   background: var(--bg-primary);
   color: var(--text-primary);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   line-height: 1.55;
   overflow: hidden;
@@ -83,7 +86,7 @@ body {
 
 /* Typography */
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.025em; }
-code, pre { font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace; font-size: 12px; }
+code, pre { font-family: var(--font-mono); font-size: 12px; }
 
 /* Base focus */
 *:focus-visible {

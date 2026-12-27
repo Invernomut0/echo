@@ -8,9 +8,11 @@ import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { ArrowDown, ArrowUp, Check, Copy, PanelRight, RotateCcw, Square, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
 import { rateInteraction, streamInteract, type MemorySources, type StateResponse } from '../api'
 import { fmtMs, fmtWhen } from '../lib/format'
+import { describeTool } from '../lib/tools'
 import { AGENT_LABELS, DRIVE_COLORS, DRIVE_HINTS, DRIVE_LABELS, moodOf } from '../lib/theme'
 import { Meter } from './ui'
-import { TurnSteps, type ChatStep } from './TurnSteps'
+import EchoMark from './EchoMark'
+import { TimeRibbon, TurnSteps, WORK, timeSpent, type ChatStep } from './TurnSteps'
 
 /** crypto.randomUUID() needs a secure context; this also works over plain HTTP on the LAN. */
 const genId = (): string =>
@@ -380,7 +382,8 @@ const ChatMessage = memo(function ChatMessage({ msg, status, onRate, onRetry }: 
 
   return (
     <article className="msg msg--echo" aria-busy={msg.streaming}>
-      {msg.steps && <TurnSteps steps={msg.steps} live={Boolean(msg.streaming)} answered={!msg.streaming && Boolean(msg.content)} />}
+      <div className="msg-by"><EchoMark size={16} />ECHO{msg.at && <time dateTime={msg.at}>{fmtWhen(msg.at)}</time>}</div>
+      {msg.steps && <TurnSteps steps={msg.steps} live={Boolean(msg.streaming)} answered={!msg.streaming && Boolean(msg.content)} totalMs={msg.totalMs} />}
       {msg.content && (
         <div className={`msg-body chat-bubble md${msg.streaming ? ' streaming-cursor' : ''}`}>
           <MarkdownContent content={msg.content} />
@@ -408,7 +411,7 @@ const ChatMessage = memo(function ChatMessage({ msg, status, onRate, onRetry }: 
             <button className="icon-btn" onClick={onRetry} aria-label="Rifai la domanda" title="Rifai la domanda"><RotateCcw size={14} /></button>
           )}
           <span className="msg-meta">
-            {[msg.at && fmtWhen(msg.at), msg.totalMs != null && fmtMs(msg.totalMs), ...sourcesOf(msg)].filter(Boolean).join(' · ')}
+            {[msg.totalMs != null && fmtMs(msg.totalMs), ...sourcesOf(msg)].filter(Boolean).join(' · ')}
           </span>
         </div>
       )}
@@ -429,23 +432,75 @@ function sourcesOf(msg: Message): string[] {
   ]
 }
 
+/** The tools of an answer, each once, with how many times and for how long. */
+function toolsOf(msg: Message): { name: string; times: number; ms: number }[] {
+  const used = new Map<string, { times: number; ms: number }>()
+  for (const s of msg.steps ?? []) {
+    if (s.kind !== 'tool') continue
+    const seen = used.get(s.name) ?? { times: 0, ms: 0 }
+    used.set(s.name, { times: seen.times + 1, ms: seen.ms + (s.ms ?? 0) })
+  }
+  for (const name of msg.toolsUsed ?? []) if (!used.has(name)) used.set(name, { times: 1, ms: 0 })
+  return [...used].map(([name, v]) => ({ name, ...v }))
+}
+
 function ChatSide({ state, last }: { state: StateResponse | null; last?: Message }) {
   const meta = state?.meta_state
   const s = last?.memorySources
+  const tools = last ? toolsOf(last) : []
+  const recalled = [
+    ['Fatti', s?.memkernel], ['Episodi', s?.episodic], ['Conoscenze', s?.semantic],
+    ['Collegamenti', s?.associative], ['Pagine wiki', s?.wiki],
+  ].filter(([, n]) => n) as [string, number][]
   return (
     <aside className="chat-side" aria-label="Dettagli">
       <h3>Ultima risposta</h3>
-      {!last ? <p className="text-muted">Qui vedi ricordi, agenti e strumenti usati per rispondere.</p> : (
-        <dl className="facts facts--list">
-          <div><dt>Durata</dt><dd>{fmtMs(last.totalMs)}</dd></div>
-          {s?.memkernel ? <div><dt>Fatti ricordati</dt><dd>{s.memkernel}</dd></div> : null}
-          <div><dt>Episodi ricordati</dt><dd>{s?.episodic ?? 0}</dd></div>
-          <div><dt>Conoscenze</dt><dd>{s?.semantic ?? 0}</dd></div>
-          <div><dt>Collegamenti</dt><dd>{s?.associative ?? 0}</dd></div>
-          <div><dt>Pagine wiki</dt><dd>{s?.wiki ?? 0}</dd></div>
-          <div><dt>Agenti</dt><dd>{last.agents?.map((a) => AGENT_LABELS[a] ?? a).join(', ') || 'nessuno'}</dd></div>
-          <div><dt>Strumenti</dt><dd>{last.toolsUsed?.join(', ') || 'nessuno'}</dd></div>
-        </dl>
+      {!last ? <p className="text-muted">Qui vedi tempi, ricordi, agenti e strumenti usati per rispondere.</p> : (
+        <>
+          <div className="big-time">{fmtMs(last.totalMs)}</div>
+          {last.steps && (
+            <>
+              <div style={{ display: 'flex', marginTop: 8 }}><TimeRibbon steps={last.steps} totalMs={last.totalMs} /></div>
+              <ul className="time-split">
+                {timeSpent(last.steps, last.totalMs).map((p) => (
+                  <li key={p.kind}><i style={{ background: WORK[p.kind].color }} /><span>{WORK[p.kind].label}</span><span>{fmtMs(p.ms)}</span></li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          <h3>Dalla memoria</h3>
+          {recalled.length === 0 ? <p className="text-muted">Nessun ricordo utile per questa domanda.</p> : (
+            <dl className="facts facts--list">
+              {recalled.map(([label, n]) => <div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}
+            </dl>
+          )}
+
+          {last.agents && last.agents.length > 0 && (
+            <>
+              <h3>Agenti consultati</h3>
+              <p className="text-secondary">{last.agents.map((a) => AGENT_LABELS[a] ?? a).join(', ')}</p>
+            </>
+          )}
+
+          {tools.length > 0 && (
+            <>
+              <h3>Strumenti</h3>
+              <ul className="tool-list">
+                {tools.map((t) => {
+                  const view = describeTool(t.name)
+                  return (
+                    <li key={t.name} title={t.name}>
+                      <b><view.icon size={15} aria-hidden /></b>
+                      <div>{view.label}{t.times > 1 && ` ×${t.times}`}<small>{view.source}</small></div>
+                      {t.ms > 0 && <span>{fmtMs(t.ms)}</span>}
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </>
       )}
       <h3>Stato di ECHO</h3>
       {!meta ? <p className="text-muted">In attesa del backend.</p> : (
