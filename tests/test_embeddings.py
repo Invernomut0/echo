@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import pytest
 
+from echo.core.config import settings
+
+pytestmark = pytest.mark.skipif(not settings.hf_token, reason="needs HF_TOKEN and network")
+
 
 @pytest.mark.asyncio
 async def test_hf_embed_direct() -> None:
     """HuggingFace endpoint returns a non-empty vector with expected model dimension."""
-    from echo.core.config import settings
-    from echo.core.llm_client import llm
+    from echo.core.embeddings import embeddings
 
-    vectors = await llm._hf_embed(["The quick brown fox"])
+    vectors = await embeddings._huggingface(["The quick brown fox"])
     assert len(vectors) == 1, "Expected exactly one vector"
     dim = len(vectors[0])
     assert dim > 0, "Embedding vector is empty"
@@ -35,9 +38,9 @@ async def test_hf_embed_direct() -> None:
 @pytest.mark.asyncio
 async def test_embed_one_fallback() -> None:
     """embed_one() must return a non-empty vector even when LM Studio is offline."""
-    from echo.core.llm_client import llm
+    from echo.core.embeddings import embeddings
 
-    vec = await llm.embed_one("hello world")
+    vec = await embeddings.embed_one("hello world")
     assert len(vec) > 0, "embed_one() returned an empty vector — HF fallback failed"
 
 
@@ -46,9 +49,9 @@ async def test_semantic_similarity_sanity() -> None:
     """'dog' should be more similar to 'cat' than to 'airplane'."""
     import numpy as np
 
-    from echo.core.llm_client import llm
+    from echo.core.embeddings import embeddings
 
-    vecs = await llm._hf_embed(["dog", "cat", "airplane"])
+    vecs = await embeddings._huggingface(["dog", "cat", "airplane"])
     assert len(vecs) == 3
 
     dog = np.array(vecs[0])

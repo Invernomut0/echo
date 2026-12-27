@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import re
 import textwrap
@@ -136,6 +137,7 @@ class WikiStore:
         self._pages = self._root / "pages"
         # Exchanges buffered by queue_interaction(), drained by drain_pending()
         self._pending_interactions: deque[str] = deque(maxlen=_MAX_PENDING_INTERACTIONS)
+        self._body_cache: dict[str, tuple[int, str]] = {}  # path → (mtime, lowercased text)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -271,7 +273,8 @@ class WikiStore:
         for line in content.splitlines():
             if not line.startswith("| [["):
                 continue
-            parts = [p.strip() for p in line.split("|") if p.strip()]
+            # By position, keeping empty cells: a page without tags has one.
+            parts = [p.strip() for p in line.strip().strip("|").split("|")]
             if len(parts) >= 4:
                 # Extract title from [[Title]](path)
                 m = re.match(r"\[\[(.+?)\]\]\((.+?)\)", parts[0])
@@ -282,7 +285,7 @@ class WikiStore:
                             "path": m.group(2),
                             "category": parts[1],
                             "tags": parts[2],
-                            "summary": parts[3] if len(parts) > 3 else "",
+                            "summary": parts[3],
                         }
                     )
         return pages
@@ -408,40 +411,79 @@ class WikiStore:
     # ------------------------------------------------------------------
 
     def search(self, query: str, max_results: int = 10) -> list[dict[str, Any]]:
-        """Simple keyword search over index.md + page contents."""
-        query_lower = query.lower()
-        keywords = query_lower.split()
+        """Keyword search over index.md + page contents.
+
+        Each word counts for how rare it is across the pages. Without that, "di" and
+        "che" matched every page and the results were noise.
+        """
+        keywords = set(re.findall(r"[\w']{2,}", query.lower()))
         results: list[dict[str, Any]] = []
 
         # Parse index.md once: this runs on every user turn, and each
         # list_pages() call re-reads and re-parses the whole index.
         pages = self.list_pages()
 
-        for page in pages:
-            title_lower = page["title"].lower()
-            # Score by number of keyword matches in title + summary
-            score = sum(1 for kw in keywords if kw in title_lower)
-            score += sum(0.5 for kw in keywords if kw in page.get("summary", "").lower())
-            score += sum(0.3 for kw in keywords if kw in page.get("tags", "").lower())
+        bodies = [self._body_lower(page["path"]) for page in pages]
+        haystacks = [
+            f"{page['title']} {page.get('summary', '')} {page.get('tags', '')} {body}".lower()
+            for page, body in zip(pages, bodies, strict=True)
+        ]
+        rarity = {}
+        for kw in keywords:
+            found = sum(1 for text in haystacks if kw in text)
+            # A word in more than half the pages says nothing (unless there are just a few).
+            if found and (found <= len(pages) / 2 or len(pages) < 6):
+                rarity[kw] = math.log(1 + len(pages) / found)
 
+        for page, body in zip(pages, bodies, strict=True):
+            title = page["title"].lower()
+            summary, tags = page.get("summary", "").lower(), page.get("tags", "").lower()
+            score = sum(
+                weight * (
+                    1.0 * (kw in title) + 0.5 * (kw in summary)
+                    + 0.3 * (kw in tags) + 0.2 * (kw in body)
+                )
+                for kw, weight in rarity.items()
+            )
             if score > 0:
-                results.append({**page, "score": score})
-
-        # Also scan page bodies for more relevant hits
-        for page in pages:
-            body = self.read_page_by_path(page["path"]) or ""
-            body_lower = body.lower()
-            body_score = sum(0.2 for kw in keywords if kw in body_lower)
-            if body_score > 0:
-                # Update existing result or add new
-                existing = next((r for r in results if r["path"] == page["path"]), None)
-                if existing:
-                    existing["score"] = existing.get("score", 0) + body_score
-                else:
-                    results.append({**page, "score": body_score})
+                results.append({**page, "score": round(score, 3)})
 
         results.sort(key=lambda r: r["score"], reverse=True)
         return results[:max_results]
+
+    # ------------------------------------------------------------------
+    # Context for the chat prompt
+    # ------------------------------------------------------------------
+
+    def _body_lower(self, rel_path: str) -> str:
+        """Lowercased page text, re-read only when the file changes (one search per turn)."""
+        try:
+            stamp = (self._root / rel_path).stat().st_mtime_ns
+        except OSError:
+            return ""
+        cached = self._body_cache.get(rel_path)
+        if cached is None or cached[0] != stamp:
+            cached = (stamp, (self.read_page_by_path(rel_path) or "").lower())
+            self._body_cache[rel_path] = cached
+        return cached[1]
+
+    def prompt_context(self, query: str, max_pages: int = 3) -> tuple[list[str], int]:
+        """Blocks to put in the prompt for *query*, and how many pages they include.
+
+        Only what is relevant: listing every page cost ~10,000 tokens per message once
+        the wiki had grown to a few hundred.
+        """
+        total = len(self.list_pages())
+        if not total:
+            return [], 0
+        hits = self.search(query, max_results=max_pages)
+        if not hits:
+            return [f"The wiki has {total} pages; none matches this message."], 0
+        blocks = [f"The wiki has {total} pages. Closest to this message:"]
+        for hit in hits:
+            body = (self.read_page_by_path(hit["path"]) or "").strip()
+            blocks.append(f"[Wiki page: {hit['title']}]\n{body[:800] or hit.get('summary', '')}")
+        return blocks, len(hits)
 
     # ------------------------------------------------------------------
     # _find_relevant_pages (for query)
@@ -963,7 +1005,7 @@ class WikiStore:
                 s, e = txt.find("["), txt.rfind("]")
                 related_titles = _json.loads(txt[s:e + 1]) if s != -1 and e != -1 else []
             except Exception as exc:  # noqa: BLE001
-                logger.debug("Wiki consolidate: parse failed for %s: %s", node["title"], exc)
+                logger.warning("Wiki consolidate: parse failed for %s: %s", node["title"], exc)
                 continue
 
             # Keep only titles that exist and aren't self

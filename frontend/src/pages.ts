@@ -1,0 +1,64 @@
+import {
+  Activity, BookMarked, BookOpen, CalendarClock, Compass, Database, FileText, Gauge, LayoutDashboard, MessageSquare,
+  Moon, Network, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+
+export interface Page {
+  id: string
+  label: string
+  /** One line under the page title, and searchable from the palette. */
+  about: string
+  icon: LucideIcon
+}
+
+export const GROUPS: { label: string | null; pages: Page[] }[] = [
+  {
+    label: null,
+    pages: [
+      { id: 'dashboard', label: 'Panoramica', about: 'Prestazioni, consumi e stato di ECHO', icon: LayoutDashboard },
+      { id: 'chat', label: 'Chat', about: 'Parla con ECHO', icon: MessageSquare },
+    ],
+  },
+  {
+    label: 'Mente',
+    pages: [
+      { id: 'calibration', label: 'Calibrazione', about: 'Che cosa ECHO prevede di saper fare, e che cosa sa fare davvero', icon: Gauge },
+      { id: 'pipeline', label: 'Ultimo messaggio', about: 'Come è nata l’ultima risposta, passo per passo', icon: Route },
+      { id: 'analytics', label: 'Andamento', about: 'Pulsioni, umore e pesi nel tempo', icon: Activity },
+      { id: 'identity', label: 'Identità', about: 'La rete delle convinzioni', icon: Network },
+      { id: 'plasticity', label: 'Plasticità', about: 'Come cambia il peso degli agenti', icon: SlidersHorizontal },
+    ],
+  },
+  {
+    label: 'Memoria',
+    pages: [
+      { id: 'facts', label: 'Fatti', about: 'Quello che ECHO sa, estratto dalle conversazioni', icon: BookMarked },
+      { id: 'memories', label: 'Ricordi', about: 'Episodi, conoscenze e indice semantico', icon: Database },
+      { id: 'wiki', label: 'Wiki', about: 'Documenti e concetti collegati', icon: BookOpen },
+      { id: 'consolidation', label: 'Consolidamento', about: 'Pulizia dei ricordi e sogni', icon: Moon },
+    ],
+  },
+  {
+    label: 'Autonomia',
+    pages: [
+      { id: 'goals', label: 'Obiettivi', about: 'Che cosa ECHO sta cercando di ottenere', icon: Target },
+      { id: 'curiosity', label: 'Curiosità', about: 'Ricerche autonome e interessi', icon: Compass },
+      { id: 'cron', label: 'Attività pianificate', about: 'Compiti che si ripetono nel tempo', icon: CalendarClock },
+      { id: 'heartbeat', label: 'Registro', about: 'Che cosa è successo in background', icon: ScrollText },
+    ],
+  },
+  {
+    label: 'Diario',
+    pages: [
+      { id: 'personality', label: 'Personalità', about: 'Il file in cui ECHO descrive sé stesso', icon: FileText },
+      { id: 'growth', label: 'Crescita', about: 'Appunti sul proprio sviluppo', icon: Sprout },
+    ],
+  },
+  {
+    label: null,
+    pages: [{ id: 'setup', label: 'Impostazioni', about: 'Modello, agenti, strumenti e notifiche', icon: Settings }],
+  },
+]
+
+export const PAGES = GROUPS.flatMap((g) => g.pages)

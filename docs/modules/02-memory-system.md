@@ -6,6 +6,20 @@ ECHO maintains three distinct memory stores, each serving a different cognitive 
 
 ---
 
+## MemKernel: the memory behind the answers
+
+`kernel.py` runs [MemKernel](https://github.com/flufy3d/MemKernel) in the backend process. About 20
+seconds after an exchange, the chat model turns it into short facts with their origin; later ones
+replace those they contradict. Two small local models search them.
+
+- **Fallback.** The stores below are always written. They answer when MemKernel is not ready, is
+  empty, is failing or has more than three exchanges to read.
+- **Restart.** `last_exchange.json` marks the last exchange stored. Later ones are read again from
+  the episodic memory, so a crash or a switched-off model loses nothing. At most 100 are replayed.
+- **Tools.** Results of external tools are kept as tool facts and never as the user's words.
+
+---
+
 ## Overview
 
 | Store | Purpose | File |

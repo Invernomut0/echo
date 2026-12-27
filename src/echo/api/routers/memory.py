@@ -17,6 +17,7 @@ from echo.api.schemas import (
 from echo.core.pipeline import pipeline
 from echo.core.types import MemoryEntry
 from echo.memory.episodic import EpisodicMemoryStore
+from echo.memory.reindex import reindex_vectors
 from echo.memory.semantic import SemanticMemoryStore
 
 router = APIRouter(prefix="/api/memory", tags=["memory"])
@@ -60,6 +61,16 @@ async def vector_store_status() -> VectorStoreStatus:
         episodic_coverage_pct=pct(ep_vector, ep_sqlite),
         semantic_coverage_pct=pct(sem_vector, sem_sqlite),
     )
+
+
+@router.post("/reindex")
+async def reindex() -> dict[str, object]:
+    """Embed every memory again with the best embedding backend available now.
+
+    Needed after switching to another backend on purpose: ECHO never mixes the vectors
+    of two models, so it keeps waiting for the one the store was built with.
+    """
+    return await reindex_vectors()
 
 
 @router.get("/semantic", response_model=SemanticMemoriesResponse)

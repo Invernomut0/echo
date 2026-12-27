@@ -493,7 +493,7 @@ Respond ONLY with valid JSON:
                 )
 
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Insight promotion failed: %s", exc)
+            logger.warning("Insight promotion failed: %s", exc)
 
     # ------------------------------------------------------------------
     # Public API

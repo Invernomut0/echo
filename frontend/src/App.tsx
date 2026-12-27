@@ -1,281 +1,202 @@
-import { useState, useCallback, Component } from 'react'
-import type { ReactNode } from 'react'
-import { Settings } from 'lucide-react'
-import './index.css'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Menu, Search } from 'lucide-react'
 import './styles.css'
+import './shell.css'
+import { AUTH_EVENT } from './api'
+import { useEchoState, useGraph, useHistory, useLLMHealth } from './hooks'
+import { GROUPS, PAGES } from './pages'
 import ChatPanel from './components/ChatPanel'
-import PipelinePanel from './components/PipelinePanel'
-import IdentityGraph from './components/IdentityGraph'
-import DriveChart from './components/DriveChart'
-import DriveHistory from './components/DriveHistory'
-import ConsolidationPanel from './components/ConsolidationPanel'
-import SetupPanel from './components/SetupPanel'
-import AnalyticsPanel from './components/AnalyticsPanel'
-import VectorMemoriesPanel from './components/VectorMemoriesPanel'
-import CuriosityPanel from './components/CuriosityPanel'
-import WikiGraphPanel from './components/WikiGraphPanel'
-import GoalsPanel from './components/GoalsPanel'
-import EchoMdPanel from './components/EchoMdPanel'
-import CronPanel from './components/CronPanel'
-import HeartbeatPanel from './components/HeartbeatPanel'
-import SelfGrowthPanel from './components/SelfGrowthPanel'
-import PlasticityPanel from './components/PlasticityPanel'
-import { useEchoState, useHistory, useAnalyticsHistory, useGraph } from './hooks'
-import type { MetaState } from './api'
+import CommandPalette from './components/CommandPalette'
+import TokenDialog from './components/TokenDialog'
+import { ErrorBoundary, Notice } from './components/ui'
 
-type Tab = 'chat' | 'pipeline' | 'memory' | 'consolidation' | 'analytics' | 'vectors' | 'curiosity' | 'wiki' | 'goals' | 'echo' | 'cron' | 'heartbeat' | 'growth' | 'plasticity' | 'setup'
+// Each page is its own chunk: the 3D graphs alone weigh more than all the rest.
+const AnalyticsPanel = lazy(() => import('./components/AnalyticsPanel'))
+const Calibration = lazy(() => import('./components/Calibration'))
+const ConsolidationPanel = lazy(() => import('./components/ConsolidationPanel'))
+const CronPanel = lazy(() => import('./components/CronPanel'))
+const Dashboard = lazy(() => import('./components/Dashboard'))
+const CuriosityPanel = lazy(() => import('./components/CuriosityPanel'))
+const EchoMdPanel = lazy(() => import('./components/EchoMdPanel'))
+const Facts = lazy(() => import('./components/Facts'))
+const GoalsPanel = lazy(() => import('./components/GoalsPanel'))
+const HeartbeatPanel = lazy(() => import('./components/HeartbeatPanel'))
+const IdentityGraph = lazy(() => import('./components/IdentityGraph'))
+const PipelinePanel = lazy(() => import('./components/PipelinePanel'))
+const PlasticityPanel = lazy(() => import('./components/PlasticityPanel'))
+const SelfGrowthPanel = lazy(() => import('./components/SelfGrowthPanel'))
+const SetupPanel = lazy(() => import('./components/SetupPanel'))
+const VectorMemoriesPanel = lazy(() => import('./components/VectorMemoriesPanel'))
+const WikiGraphPanel = lazy(() => import('./components/WikiGraphPanel'))
 
-class GraphErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
-  state = { hasError: false }
-  static getDerivedStateFromError() { return { hasError: true } }
-  componentDidCatch(err: Error) { console.warn('[IdentityGraph] caught error:', err.message) }
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#070a12', color: '#475569', fontSize: 13 }}>
-          ⬡ Grafo non disponibile in questo ambiente
-        </div>
-      )
-    }
-    return this.props.children
+function pageFromHash(): string {
+  const id = window.location.hash.replace(/^#\/?/, '')
+  return PAGES.some((p) => p.id === id) ? id : 'dashboard'
+}
+
+function IdentityPage() {
+  const { graph } = useGraph(true)
+  return (
+    <div className="graph-container">
+      <IdentityGraph nodes={graph.nodes} edges={graph.edges} coherenceScore={graph.coherence_score} active />
+    </div>
+  )
+}
+
+function AnalyticsPage() {
+  return <AnalyticsPanel history={useHistory(200)} />
+}
+
+function renderPage(id: string) {
+  switch (id) {
+    case 'pipeline': return <PipelinePanel active />
+    case 'calibration': return <Calibration />
+    case 'facts': return <Facts />
+    case 'analytics': return <AnalyticsPage />
+    case 'identity': return <IdentityPage />
+    case 'plasticity': return <PlasticityPanel />
+    case 'memories': return <VectorMemoriesPanel />
+    case 'wiki': return <WikiGraphPanel active />
+    case 'consolidation': return <ConsolidationPanel />
+    case 'goals': return <GoalsPanel active />
+    case 'curiosity': return <CuriosityPanel />
+    case 'cron': return <CronPanel active />
+    case 'heartbeat': return <HeartbeatPanel active />
+    case 'personality': return <EchoMdPanel />
+    case 'growth': return <SelfGrowthPanel />
+    default: return null
   }
 }
 
-const DRIVE_COLORS: Record<string, string> = {
-  coherence:   '#06b6d4',
-  curiosity:   '#a78bfa',
-  stability:   '#10b981',
-  competence:  '#f59e0b',
-  compression: '#f43f5e',
-}
-
 export default function App() {
-  const [tab, setTab] = useState<Tab>('chat')
-  const { state, error } = useEchoState()
+  const [page, setPage] = useState(pageFromHash)
+  const [navOpen, setNavOpen] = useState(false)
+  const [palette, setPalette] = useState(false)
+  const [locked, setLocked] = useState(false)
+  // Setup stays mounted once opened, so a GitHub sign-in in progress is not lost.
+  const [setupOpened, setSetupOpened] = useState(page === 'setup')
+  const { state, error, refresh: refreshState } = useEchoState()
   const history = useHistory()
-  const analyticsHistory = useAnalyticsHistory()
-  const { graph } = useGraph(tab === 'memory')
-  const handleMetaUpdate = useCallback((_ms: MetaState) => {
-    // intentionally left empty — pipeline trace polls independently
+  const { health, checking, refresh: recheck } = useLLMHealth()
+
+  const go = useCallback((id: string) => {
+    window.location.hash = `/${id}`
+    setNavOpen(false)
+    setPalette(false)
   }, [])
 
-  const drives = state?.meta_state.drives
-  const agentWeights = state?.meta_state.agent_weights ?? {}
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash())
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v) }
+      if (e.key === 'Escape') setNavOpen(false)
+    }
+    const onAuth = () => setLocked(true)
+    window.addEventListener('hashchange', onHash)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener(AUTH_EVENT, onAuth)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener(AUTH_EVENT, onAuth)
+    }
+  }, [])
+
+  const current = PAGES.find((p) => p.id === page)!
+  useEffect(() => {
+    document.title = `${current.label} · ECHO`
+    if (page === 'setup') setSetupOpened(true)
+  }, [page, current])
+
+  // Leaving Setup is when a new provider or key may have been saved.
+  const [wasSetup, setWasSetup] = useState(false)
+  useEffect(() => {
+    if (wasSetup && page !== 'setup') recheck()
+    setWasSetup(page === 'setup')
+  }, [page, wasSetup, recheck])
 
   return (
-    <div className="app">
-      {/* Header */}
-      <header className="header">
-        <span className="header-logo">◈ ECHO</span>
-        <span className="header-subtitle">Persistent Self-Modifying Cognitive Architecture</span>
-        <div className="header-status">
-          <div className={`status-dot ${error ? 'offline' : ''}`} />
-          <span style={{ color: error ? '#ef4444' : '#22c55e', fontWeight: 600 }}>
-            {error ? 'Backend offline' : 'Connected'}
-          </span>
-          {state && (
-            <>
-              <span style={{ marginLeft: 12, color: '#06b6d4' }}>
-                {state.interaction_count} interactions
-              </span>
-              {state.llm_provider && (
-                <span style={{ marginLeft: 10, color: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}>
-                  {state.llm_provider}/{state.llm_model}
-                </span>
-              )}
-            </>
-          )}
-        </div>
-      </header>
-
-      {/* Main panel */}
-      <main className="main-panel">
-        <div className="tab-bar">
-          {(['chat', 'pipeline', 'memory', 'consolidation', 'analytics', 'vectors', 'curiosity', 'wiki', 'goals', 'echo', 'cron', 'heartbeat', 'growth', 'plasticity'] as Tab[]).map((t) => (
-            <button key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
-              {t}
-            </button>
+    <div className="shell">
+      <nav className={`nav${navOpen ? ' nav--open' : ''}`} aria-label="Pagine">
+        <div className="nav-brand">ECHO</div>
+        <button className="nav-search" onClick={() => setPalette(true)}>
+          <Search size={14} aria-hidden /> Vai a… <kbd>{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
+        </button>
+        <div className="nav-pages">
+          {GROUPS.map((g, i) => (
+            <div key={i} className="nav-group">
+              {g.label && <div className="nav-group-label">{g.label}</div>}
+              {g.pages.map((p) => (
+                <a key={p.id} href={`#/${p.id}`} aria-current={p.id === page ? 'page' : undefined} onClick={() => setNavOpen(false)}>
+                  <p.icon size={16} aria-hidden />{p.label}
+                </a>
+              ))}
+            </div>
           ))}
-          <button
-            className={`tab tab--icon ${tab === 'setup' ? 'active' : ''}`}
-            onClick={() => setTab('setup')}
-            title="Setup"
-          >
-            <Settings size={14} />
-          </button>
         </div>
+        <div className="nav-foot">
+          <span className={`dot dot--${error ? 'bad' : state ? 'good' : 'idle'}`} aria-hidden />
+          <div>
+            <div>{error ? 'Backend non raggiungibile' : state ? 'Connesso' : 'Connessione in corso'}</div>
+            {state && <small title={state.llm_model}>{state.llm_model}</small>}
+          </div>
+        </div>
+      </nav>
+      {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
 
-        {/* Always mounted — hidden with CSS so state survives tab switches */}
-        <div style={{ display: tab === 'chat' ? 'contents' : 'none' }}>
-          <ChatPanel onMetaStateUpdate={handleMetaUpdate} />
+      <main className="main">
+        <header className="main-head">
+          <button className="icon-btn nav-toggle" onClick={() => setNavOpen(true)} aria-label="Apri il menu"><Menu size={18} /></button>
+          <h1>{current.label}</h1>
+          <p>{current.about}</p>
+        </header>
+
+        {error && !locked ? (
+          <Notice tone="critical">
+            Il backend non risponde. Avvialo con <code>./start.sh</code> nella cartella del progetto: la pagina si ricollega da sola.
+          </Notice>
+        ) : health && !health.available ? (
+          <Notice
+            tone="critical"
+            action={
+              <>
+                <button className="btn" onClick={recheck} disabled={checking}>{checking ? 'Controllo…' : 'Ricontrolla'}</button>
+                {page !== 'setup' && <button className="btn" onClick={() => go('setup')}>Impostazioni</button>}
+              </>
+            }
+          >
+            Il modello {health.model} non risponde, quindi la chat non funziona. {health.error}
+          </Notice>
+        ) : health && health.embeddings.backend && !health.embeddings.available ? (
+          <Notice tone="warning" action={<button className="btn" onClick={recheck} disabled={checking}>Ricontrolla</button>}>
+            La ricerca nei ricordi è sospesa: il servizio che li indicizza ({health.embeddings.backend}) non risponde. La chat funziona.
+          </Notice>
+        ) : null}
+
+        {/* The chat stays mounted, so an answer keeps arriving while you look elsewhere. */}
+        <div className="view" hidden={page !== 'chat'}>
+          <ErrorBoundary label="chat"><ChatPanel state={state} active={page === 'chat'} onTurnDone={refreshState} /></ErrorBoundary>
         </div>
-        <div style={{ display: tab === 'pipeline' ? 'contents' : 'none' }}>
-          <PipelinePanel active={tab === 'pipeline'} />
-        </div>
-        <div
-          className="graph-container"
-          style={{ display: tab === 'memory' ? 'flex' : 'none', flex: 1 }}
-        >
-          <GraphErrorBoundary>
-            <IdentityGraph
-              nodes={graph.nodes}
-              edges={graph.edges}
-              coherenceScore={graph.coherence_score}
-              active={tab === 'memory'}
-            />
-          </GraphErrorBoundary>
-        </div>
-        <div style={{ display: tab === 'consolidation' ? 'contents' : 'none' }}>
-          <ConsolidationPanel />
-        </div>
-        <div style={{ display: tab === 'analytics' ? 'contents' : 'none' }}>
-          <AnalyticsPanel history={analyticsHistory} />
-        </div>
-        <div style={{ display: tab === 'vectors' ? 'contents' : 'none' }}>
-          <VectorMemoriesPanel />
-        </div>
-        <div style={{ display: tab === 'curiosity' ? 'contents' : 'none' }}>
-          <CuriosityPanel />
-        </div>
-        <div
-          style={{ display: tab === 'wiki' ? 'flex' : 'none', flex: 1, height: '100%' }}
-        >
-          <WikiGraphPanel active={tab === 'wiki'} />
-        </div>
-        <div style={{ display: tab === 'goals' ? 'contents' : 'none' }}>
-          <GoalsPanel active={tab === 'goals'} />
-        </div>
-        <div style={{ display: tab === 'echo' ? 'contents' : 'none' }}>
-          <EchoMdPanel />
-        </div>
-        <div style={{ display: tab === 'cron' ? 'contents' : 'none' }}>
-          <CronPanel active={tab === 'cron'} />
-        </div>
-        <div style={{ display: tab === 'heartbeat' ? 'contents' : 'none' }}>
-          <HeartbeatPanel active={tab === 'heartbeat'} />
-        </div>
-        <div style={{ display: tab === 'growth' ? 'contents' : 'none' }}>
-          <SelfGrowthPanel />
-        </div>
-        <div style={{ display: tab === 'plasticity' ? 'contents' : 'none' }}>
-          <PlasticityPanel />
-        </div>
-        <div style={{ display: tab === 'setup' ? 'contents' : 'none' }}>
-          <SetupPanel />
-        </div>
+        {setupOpened && (
+          <div className="view" hidden={page !== 'setup'}>
+            <ErrorBoundary label="setup"><Suspense fallback={<div className="loading">Caricamento…</div>}><SetupPanel /></Suspense></ErrorBoundary>
+          </div>
+        )}
+        {page !== 'chat' && page !== 'setup' && (
+          <div className="view" key={page}>
+            <ErrorBoundary label={page}>
+              <Suspense fallback={<div className="loading">Caricamento…</div>}>
+                {page === 'dashboard'
+                  ? <Dashboard state={state} history={history} onOpenChat={() => go('chat')} />
+                  : renderPage(page)}
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
       </main>
 
-      {/* Right sidebar */}
-      <aside className="sidebar">
-        {/* Sentiment / mood display */}
-        {state && (() => {
-          const v = state.meta_state.emotional_valence
-          const d = state.meta_state.drives
-          // Mood emoji based on valence
-          const moodEmoji = v < -0.5 ? '😔' : v < -0.2 ? '😕' : v < 0.05 ? '😐' : v < 0.3 ? '🙂' : v < 0.6 ? '😊' : '🤩'
-          const moodLabel = v < -0.5 ? 'Distressed' : v < -0.2 ? 'Uneasy' : v < 0.05 ? 'Neutral' : v < 0.3 ? 'Calm' : v < 0.6 ? 'Content' : 'Enthusiastic'
-          const moodColor = v < -0.3 ? '#ef4444' : v < 0.1 ? '#94a3b8' : v < 0.4 ? '#22c55e' : '#06b6d4'
-          // Drive emoji indicators
-          const driveRows: [string, string, number][] = [
-            ['🔗', 'Coherence',  d.coherence],
-            ['🔍', 'Curiosity',  d.curiosity],
-            ['🏔️', 'Stability',  d.stability],
-            ['💡', 'Competence', d.competence],
-          ]
-          const fillBar = (val: number, color: string) => {
-            const blocks = Math.round(val * 8)
-            return Array.from({ length: 8 }, (_, i) => (
-              <span key={i} style={{
-                display: 'inline-block', width: 8, height: 8, borderRadius: 2,
-                margin: '0 1px',
-                background: i < blocks ? color : 'rgba(255,255,255,0.08)',
-              }} />
-            ))
-          }
-          return (
-            <div className="sidebar-section">
-              <div className="sidebar-title">System State</div>
-
-              {/* Central mood indicator */}
-              <div style={{ textAlign: 'center', padding: '12px 0 8px' }}>
-                <div style={{ fontSize: 48, lineHeight: 1.1 }}>{moodEmoji}</div>
-                <div style={{ color: moodColor, fontWeight: 600, fontSize: 13, marginTop: 4 }}>{moodLabel}</div>
-                <div style={{ color: '#64748b', fontSize: 11, marginTop: 2 }}>
-                  valence {v >= 0 ? '+' : ''}{v.toFixed(2)}
-                </div>
-              </div>
-
-              {/* Drive mini bars */}
-              <div style={{ padding: '4px 0 8px' }}>
-                {driveRows.map(([icon, label, val]) => (
-                  <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
-                    <span style={{ fontSize: 13, width: 20 }}>{icon}</span>
-                    <span style={{ fontSize: 10, color: '#64748b', width: 62 }}>{label}</span>
-                    <div>{fillBar(val, val > 0.7 ? '#06b6d4' : val > 0.4 ? '#22c55e' : '#f59e0b')}</div>
-                    <span style={{ fontSize: 10, color: '#475569', marginLeft: 2 }}>{(val * 100).toFixed(0)}%</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Stats row */}
-              <div className="stat-grid" style={{ marginTop: 4 }}>
-                <div className="stat-card">
-                  <div className="stat-label">Beliefs</div>
-                  <div className="stat-value">{state.identity_beliefs}</div>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-label">Memories</div>
-                  <div className="stat-value">{state.episodic_memories}</div>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-label">Workspace</div>
-                  <div className="stat-value">{state.workspace_items}</div>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-label">Turns</div>
-                  <div className="stat-value">{state.interaction_count}</div>
-                </div>
-              </div>
-            </div>
-          )
-        })()}
-
-        {/* Drive gauges */}
-        {drives && (
-          <div className="sidebar-section">
-            <div className="sidebar-title">Drive Competition</div>
-            <DriveChart drives={drives} />
-          </div>
-        )}
-
-        {/* Drive history */}
-        <div className="sidebar-section">
-          <div className="sidebar-title">Drive History</div>
-          <DriveHistory history={history} />
-        </div>
-
-        {/* Agent weights */}
-        {Object.keys(agentWeights).length > 0 && (
-          <div className="sidebar-section">
-            <div className="sidebar-title">Agent Routing Weights</div>
-            {Object.entries(agentWeights).map(([agent, w]) => (
-              <div key={agent} className="agent-weight-row">
-                <span className="drive-name" style={{ width: 90 }}>{agent}</span>
-                <div className="drive-bar-bg">
-                  <div
-                    className="drive-bar-fill"
-                    style={{
-                      width: `${Math.min(100, (w / 2) * 100)}%`,
-                      background: '#7c3aed',
-                    }}
-                  />
-                </div>
-                <span className="drive-value">{w.toFixed(2)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </aside>
+      {palette && <CommandPalette pages={PAGES} onPick={go} onClose={() => setPalette(false)} />}
+      {locked && <TokenDialog />}
     </div>
   )
 }

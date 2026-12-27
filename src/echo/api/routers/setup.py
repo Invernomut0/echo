@@ -175,7 +175,8 @@ class ConfigPayload(BaseModel):
     ollama_base_url: str | None = None
     hf_embedding_model: str | None = None
     hf_token: str | None = None
-    lm_studio_embedding_model: str | None = None
+    # Specialist agents before the answer
+    agent_routing: Literal["auto", "always", "off"] | None = None
     # Wiki sync
     wiki_sync_repo: str | None = None
     wiki_sync_enabled: bool | None = None
@@ -192,7 +193,6 @@ class ConfigPayload(BaseModel):
     anthropic_model: str | None = None
     # Ollama chat
     ollama_chat_model: str | None = None
-    ollama_base_url: str | None = None
     # Telegram bot integration
     telegram_enabled: bool | None = None
     telegram_bot_token: str | None = None
@@ -307,7 +307,6 @@ async def get_config() -> dict:
         "anthropic_model": settings.anthropic_model,
         # Ollama chat
         "ollama_chat_model": settings.ollama_chat_model,
-        "ollama_base_url": settings.ollama_base_url,
         # Telegram
         "telegram_enabled": settings.telegram_enabled,
         "telegram_bot_token": "***" if settings.telegram_bot_token else "",
@@ -324,7 +323,8 @@ async def get_config() -> dict:
         "ollama_base_url": settings.ollama_base_url,
         "hf_embedding_model": settings.hf_embedding_model,
         "hf_token": "***" if settings.hf_token else "",
-        "lm_studio_embedding_model": settings.lm_studio_embedding_model,
+        "agent_routing": settings.agent_routing,
+        "self_modification_enabled": settings.self_modification_enabled,  # .env only
         "wiki_sync_repo": settings.wiki_sync_repo,
         "wiki_sync_enabled": settings.wiki_sync_enabled,
         "wiki_sync_interval_h": settings.wiki_sync_interval_h,
@@ -336,7 +336,7 @@ async def get_config() -> dict:
 @router.put("/config")
 async def save_config(payload: ConfigPayload, request: Request) -> dict:
     """Persist updated config values to .env and reload in-process settings."""
-    mapping: dict[str, str | None] = {
+    mapping: dict[str, object] = {
         "LM_STUDIO_BASE_URL": payload.lm_studio_base_url,
         "LM_STUDIO_API_KEY": payload.lm_studio_api_key,
         "LM_STUDIO_MODEL": payload.lm_studio_model,
@@ -360,7 +360,7 @@ async def save_config(payload: ConfigPayload, request: Request) -> dict:
         "OLLAMA_BASE_URL": payload.ollama_base_url,
         "HF_EMBEDDING_MODEL": payload.hf_embedding_model,
         "HF_TOKEN": payload.hf_token,
-        "LM_STUDIO_EMBEDDING_MODEL": payload.lm_studio_embedding_model,
+        "AGENT_ROUTING": payload.agent_routing,
         "WIKI_SYNC_REPO": payload.wiki_sync_repo,
         "WIKI_SYNC_ENABLED": payload.wiki_sync_enabled,
         "WIKI_SYNC_INTERVAL_H": payload.wiki_sync_interval_h,
@@ -372,7 +372,6 @@ async def save_config(payload: ConfigPayload, request: Request) -> dict:
         "ANTHROPIC_API_KEY": payload.anthropic_api_key,
         "ANTHROPIC_MODEL": payload.anthropic_model,
         "OLLAMA_CHAT_MODEL": payload.ollama_chat_model,
-        "OLLAMA_BASE_URL": payload.ollama_base_url,
         "TELEGRAM_ENABLED": payload.telegram_enabled,
         "TELEGRAM_BOT_TOKEN": payload.telegram_bot_token,
         "TELEGRAM_API_BASE_URL": payload.telegram_api_base_url,

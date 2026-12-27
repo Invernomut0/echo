@@ -7,15 +7,15 @@ import { useDreams, useHeartbeat } from '../hooks'
 function fmtTime(iso: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
   const today = new Date()
-  if (d.toDateString() === today.toDateString()) return `Today ${fmtTime(iso)}`
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + fmtTime(iso)
+  if (d.toDateString() === today.toDateString()) return `Oggi, ${fmtTime(iso)}`
+  return d.toLocaleDateString('it-IT', { month: 'short', day: 'numeric' }) + ' ' + fmtTime(iso)
 }
 
 function fmtInterval(secs: number): string {
@@ -65,70 +65,70 @@ export default function ConsolidationPanel() {
 
       {/* ── Heartbeat Status ─────────────────────────────────────────────── */}
       <div className="report-card" style={{ marginBottom: 16 }}>
-        <div style={{ fontWeight: 600, color: '#e2e8f0', marginBottom: 10, fontSize: 12, letterSpacing: '0.06em' }}>
-          Heartbeat Status
+        <div style={{ fontWeight: 600, color: '#ececf1', marginBottom: 10, fontSize: 12, letterSpacing: '0.06em' }}>
+          Prossimi cicli
         </div>
 
         {heartbeat ? (
           <>
             {/* Light */}
             <div style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
-                Light ({fmtInterval(heartbeat.light_interval_seconds)})
+              <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
+                Ciclo leggero (ogni {fmtInterval(heartbeat.light_interval_seconds)})
               </div>
               <div className="report-row">
-                <span className="report-key">Last</span>
-                <span className="report-val" style={{ color: '#94a3b8' }}>{fmtDate(heartbeat.last_light_at)}</span>
+                <span className="report-key">Ultimo</span>
+                <span className="report-val" style={{ color: '#a9a9b4' }}>{fmtDate(heartbeat.last_light_at)}</span>
               </div>
               <div className="report-row">
-                <span className="report-key">Next</span>
-                <span className="report-val" style={{ color: '#38bdf8' }}>{fmtDate(heartbeat.next_light_at)}</span>
+                <span className="report-key">Prossimo</span>
+                <span className="report-val" style={{ color: '#338ced' }}>{fmtDate(heartbeat.next_light_at)}</span>
               </div>
             </div>
 
             {/* Deep / REM */}
             <div>
-              <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
-                Deep / REM ({fmtInterval(heartbeat.deep_interval_seconds)})
+              <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
+                Ciclo profondo (ogni {fmtInterval(heartbeat.deep_interval_seconds)})
               </div>
               <div className="report-row">
-                <span className="report-key">Last</span>
-                <span className="report-val" style={{ color: '#94a3b8' }}>{fmtDate(heartbeat.last_deep_at)}</span>
+                <span className="report-key">Ultimo</span>
+                <span className="report-val" style={{ color: '#a9a9b4' }}>{fmtDate(heartbeat.last_deep_at)}</span>
               </div>
               <div className="report-row">
-                <span className="report-key">Next</span>
-                <span className="report-val" style={{ color: '#a78bfa' }}>{fmtDate(heartbeat.next_deep_at)}</span>
+                <span className="report-key">Prossimo</span>
+                <span className="report-val" style={{ color: '#9887ef' }}>{fmtDate(heartbeat.next_deep_at)}</span>
               </div>
               <div className="report-row" style={{ marginTop: 4 }}>
-                <span className="report-key">Running</span>
-                <span className="report-val" style={{ color: heartbeat.running ? '#4ade80' : '#f43f5e' }}>
-                  {heartbeat.running ? '● active' : '○ stopped'}
+                <span className="report-key">Stato</span>
+                <span className="report-val" style={{ color: heartbeat.running ? '#0aac23' : '#eb6263' }}>
+                  {heartbeat.running ? '● attivo' : '○ fermo'}
                 </span>
               </div>
             </div>
           </>
         ) : (
-          <div style={{ color: '#475569', fontSize: 12 }}>Loading…</div>
+          <div style={{ color: '#8c8c97', fontSize: 12 }}>Caricamento…</div>
         )}
       </div>
 
       {/* ── Dream Log ────────────────────────────────────────────────────── */}
       <div className="report-card" style={{ marginBottom: 16 }}>
-        <div style={{ fontWeight: 600, color: '#e2e8f0', marginBottom: 10, fontSize: 12, letterSpacing: '0.06em' }}>
-          Dream Log
+        <div style={{ fontWeight: 600, color: '#ececf1', marginBottom: 10, fontSize: 12, letterSpacing: '0.06em' }}>
+          Sogni
         </div>
 
         {dreamsLoading ? (
-          <div style={{ color: '#475569', fontSize: 12 }}>Loading dreams…</div>
+          <div style={{ color: '#8c8c97', fontSize: 12 }}>Caricamento…</div>
         ) : dreams.length === 0 ? (
-          <div style={{ color: '#475569', fontSize: 12, fontStyle: 'italic' }}>
-            No dreams yet — REM phase hasn't run.
+          <div style={{ color: '#8c8c97', fontSize: 12, fontStyle: 'italic' }}>
+            Ancora nessun sogno: nascono nel ciclo profondo.
           </div>
         ) : (
           <div style={{ maxHeight: 260, overflowY: 'auto', paddingRight: 4 }}>
             {dreams.map(d => (
               <div key={d.id} style={{
-                borderBottom: '1px solid #1e293b',
+                borderBottom: '1px solid #2e2e36',
                 padding: '8px 0',
                 display: 'flex',
                 gap: 10,
@@ -137,10 +137,10 @@ export default function ConsolidationPanel() {
                 {/* Badge */}
                 <div style={{
                   flexShrink: 0,
-                  fontSize: 10,
-                  color: '#a78bfa',
-                  background: 'rgba(167,139,250,0.08)',
-                  border: '1px solid rgba(167,139,250,0.2)',
+                  fontSize: 11,
+                  color: '#9887ef',
+                  background: 'rgba(152,135,239,0.08)',
+                  border: '1px solid rgba(152,135,239,0.2)',
                   borderRadius: 4,
                   padding: '2px 6px',
                   whiteSpace: 'nowrap',
@@ -150,7 +150,7 @@ export default function ConsolidationPanel() {
                 </div>
 
                 {/* Dream text */}
-                <div style={{ fontSize: 11, color: '#cbd5e1', lineHeight: 1.55 }}>
+                <div style={{ fontSize: 11, color: '#ececf1', lineHeight: 1.55 }}>
                   {d.dream}
                 </div>
               </div>
@@ -160,133 +160,132 @@ export default function ConsolidationPanel() {
       </div>
 
       {/* ── Controls ─────────────────────────────────────────────────────── */}
-      <div style={{ color: '#94a3b8', fontSize: 11, lineHeight: 1.6, marginBottom: 12 }}>
-        Consolidation promotes high-salience episodic memories to semantic and
-        autobiographical stores, applies exponential decay, and extracts patterns.
-        REM phase additionally generates a dream narrative from recent memories.
+      <div style={{ color: '#a9a9b4', fontSize: 11, lineHeight: 1.6, marginBottom: 12 }}>
+        Il consolidamento trasforma gli episodi importanti in conoscenze, indebolisce quelli che non servono
+        e cerca schemi ricorrenti. Il ciclo profondo racconta anche un sogno a partire dai ricordi recenti.
       </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <button className="trigger-btn" onClick={trigger} disabled={running || remRunning}>
-          {running ? 'Running…' : 'Trigger Consolidation'}
+          {running ? 'In corso…' : 'Consolida ora'}
         </button>
 
         <button
           className="trigger-btn"
           onClick={triggerDream}
           disabled={running || remRunning}
-          style={{ background: 'rgba(167,139,250,0.12)', borderColor: 'rgba(167,139,250,0.3)', color: '#a78bfa' }}
+          style={{ background: 'rgba(152,135,239,0.12)', borderColor: 'rgba(152,135,239,0.3)', color: '#9887ef' }}
         >
-          {remRunning ? 'Dreaming…' : '✦ Trigger REM Now'}
+          {remRunning ? 'Sto sognando…' : 'Genera un sogno'}
         </button>
       </div>
 
       {error && (
-        <div style={{ color: '#f43f5e', fontSize: 12, marginBottom: 8 }}>{error}</div>
+        <div style={{ color: '#eb6263', fontSize: 12, marginBottom: 8 }}>{error}</div>
       )}
 
       {report && (
         <div className="report-card">
-          <div style={{ fontWeight: 600, color: '#e2e8f0', marginBottom: 12, fontSize: 12, letterSpacing: '0.06em' }}>
-            Last Report
+          <div style={{ fontWeight: 600, color: '#ececf1', marginBottom: 12, fontSize: 12, letterSpacing: '0.06em' }}>
+            Ultimo ciclo
             {report.finished_at && (
-              <span style={{ fontWeight: 400, color: '#475569', marginLeft: 8 }}>
+              <span style={{ fontWeight: 400, color: '#8c8c97', marginLeft: 8 }}>
                 {fmtDate(report.finished_at)}
               </span>
             )}
           </div>
 
           {/* ── Memory Processing ── */}
-          <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
-            Memory Processing
+          <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
+            Ricordi esaminati
           </div>
           <div className="report-row">
-            <span className="report-key">Episodic processed</span>
+            <span className="report-key">Episodi</span>
             <span className="report-val">{report.memories_processed}</span>
           </div>
           <div className="report-row">
-            <span className="report-key">Semantic processed</span>
-            <span className="report-val" style={{ color: '#a78bfa' }}>{report.semantic_processed}</span>
+            <span className="report-key">Conoscenze</span>
+            <span className="report-val" style={{ color: '#9887ef' }}>{report.semantic_processed}</span>
           </div>
           <div className="report-row">
-            <span className="report-key">Active</span>
+            <span className="report-key">Attivi</span>
             <span className="report-val">{report.total_active > 0 ? report.total_active : report.memories_processed}</span>
           </div>
           <div className="report-row">
-            <span className="report-key">Dormant</span>
-            <span className="report-val" style={{ color: report.dormant_count > 0 ? '#94a3b8' : '#475569' }}>
+            <span className="report-key">Inattivi</span>
+            <span className="report-val" style={{ color: report.dormant_count > 0 ? '#a9a9b4' : '#8c8c97' }}>
               {report.dormant_count}
             </span>
           </div>
           <div className="report-row">
-            <span className="report-key">Avg Salience</span>
-            <span className="report-val" style={{ color: '#38bdf8' }}>
+            <span className="report-key">Importanza media</span>
+            <span className="report-val" style={{ color: '#338ced' }}>
               {report.avg_salience > 0 ? report.avg_salience.toFixed(3) : '—'}
             </span>
           </div>
 
           {/* ── Synaptic Pruning ── */}
-          <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 12, marginBottom: 6 }}>
-            Synaptic Pruning (dedup)
+          <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 12, marginBottom: 6 }}>
+            Pulizia
           </div>
           <div className="report-row">
-            <span className="report-key">Episodic deduped</span>
-            <span className="report-val" style={{ color: report.episodic_deduped > 0 ? '#f59e0b' : '#475569' }}>
+            <span className="report-key">Episodi doppi uniti</span>
+            <span className="report-val" style={{ color: report.episodic_deduped > 0 ? '#d28e05' : '#8c8c97' }}>
               {report.episodic_deduped}
             </span>
           </div>
           <div className="report-row">
-            <span className="report-key">Semantic deduped</span>
-            <span className="report-val" style={{ color: report.semantic_deduped > 0 ? '#f59e0b' : '#475569' }}>
+            <span className="report-key">Conoscenze doppie unite</span>
+            <span className="report-val" style={{ color: report.semantic_deduped > 0 ? '#d28e05' : '#8c8c97' }}>
               {report.semantic_deduped}
             </span>
           </div>
           <div className="report-row">
-            <span className="report-key">Re-embedded</span>
-            <span className="report-val" style={{ color: report.re_embedded > 0 ? '#a78bfa' : '#475569' }}>
+            <span className="report-key">Reindicizzati</span>
+            <span className="report-val" style={{ color: report.re_embedded > 0 ? '#9887ef' : '#8c8c97' }}>
               {report.re_embedded}
             </span>
           </div>
           <div className="report-row">
-            <span className="report-key">Weak pruned</span>
-            <span className="report-val" style={{ color: report.memories_pruned > 0 ? '#f43f5e' : '#475569' }}>
+            <span className="report-key">Deboli resi inattivi</span>
+            <span className="report-val" style={{ color: report.memories_pruned > 0 ? '#eb6263' : '#8c8c97' }}>
               {report.memories_pruned}
             </span>
           </div>
 
           {/* ── Knowledge Growth ── */}
-          <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 12, marginBottom: 6 }}>
-            Knowledge Growth
+          <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 12, marginBottom: 6 }}>
+            Nuove conoscenze
           </div>
           <div className="report-row">
-            <span className="report-key">Promoted → semantic</span>
-            <span className="report-val" style={{ color: report.memories_promoted > 0 ? '#4ade80' : '#475569' }}>
+            <span className="report-key">Episodi diventati conoscenze</span>
+            <span className="report-val" style={{ color: report.memories_promoted > 0 ? '#0aac23' : '#8c8c97' }}>
               {report.memories_promoted}
             </span>
           </div>
           <div className="report-row">
-            <span className="report-key">Patterns extracted</span>
-            <span className="report-val" style={{ color: report.patterns_found.length > 0 ? '#4ade80' : '#475569' }}>
+            <span className="report-key">Schemi trovati</span>
+            <span className="report-val" style={{ color: report.patterns_found.length > 0 ? '#0aac23' : '#8c8c97' }}>
               {report.patterns_found.length}
             </span>
           </div>
 
           {report.patterns_found.length > 0 && (
             <div style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 10, color: '#475569', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                Extracted Patterns
+              <div style={{ fontSize: 11, color: '#8c8c97', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                Schemi
               </div>
               {report.patterns_found.map((p, i) => (
                 <div key={i} style={{
                   fontSize: 11,
-                  color: '#94a3b8',
+                  color: '#a9a9b4',
                   padding: '4px 0',
-                  borderBottom: '1px solid #1e293b',
+                  borderBottom: '1px solid #2e2e36',
                   display: 'flex',
                   gap: 6,
                   alignItems: 'flex-start',
                 }}>
-                  <span style={{ color: '#4ade80', flexShrink: 0 }}>◈</span>
+                  <span style={{ color: '#0aac23', flexShrink: 0 }}>◈</span>
                   <span>{p}</span>
                 </div>
               ))}

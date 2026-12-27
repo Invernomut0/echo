@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from echo.core.types import DriveScores, MetaState
+from echo.core.types import DriveScores
 
 logger = logging.getLogger(__name__)
 

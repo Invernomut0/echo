@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from echo.core.background_budget import BackgroundBudget, Priority
-from echo.core.pipeline import _BELIEF_PROMOTION_THRESHOLD, _is_similar_belief
+from echo.core.post_interaction import _BELIEF_PROMOTION_THRESHOLD, _is_similar_belief
 from echo.core.types import IdentityBelief
 from echo.curiosity.interest_profile import UserInterestProfile
 from echo.memory.wiki import _MAX_PENDING_INTERACTIONS, WikiStore

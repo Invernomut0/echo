@@ -14,9 +14,6 @@ wheels/
 venv/
 env/
 
-# uv
-uv.lock
-
 # Env / secrets
 .env
 .env.local
@@ -60,3 +57,7 @@ node_modules/
 
 # Debug scripts (one-off)
 debug_hf.py
+
+# Personal notes ECHO keeps about people: never published
+notes/lorenzo.md
+notes/users.md

@@ -12,17 +12,17 @@ interface Props {
 }
 
 const RELATION_CFG: Record<string, { color: string; label: string; sym: string }> = {
-  SUPPORTS:     { color: '#10b981', label: 'Supports',     sym: '↑' },
-  CONTRADICTS:  { color: '#f43f5e', label: 'Contradicts',  sym: '⚡' },
-  REFINES:      { color: '#3b82f6', label: 'Refines',      sym: '↔' },
-  DERIVES_FROM: { color: '#94a3b8', label: 'Derives from', sym: '↙' },
+  SUPPORTS:     { color: '#00a888', label: 'Sostiene',     sym: '↑' },
+  CONTRADICTS:  { color: '#eb6263', label: 'Contraddice',  sym: '⚡' },
+  REFINES:      { color: '#338ced', label: 'Precisa',      sym: '↔' },
+  DERIVES_FROM: { color: '#a9a9b4', label: 'Deriva da', sym: '↙' },
 }
 
 // Semantic / episodic link types — coloured but NOT filterable (always visible)
 const SEMANTIC_LINK_CFG: Record<string, { color: string; label: string; sym: string }> = {
-  INFORMS:          { color: '#a78bfa', label: 'Informs',  sym: '⟶' },
-  SEMANTIC_RELATED: { color: '#7c3aed', label: 'Related',  sym: '≈' },
-  RECALLS:          { color: '#f59e0b', label: 'Recalls',  sym: '↺' },
+  INFORMS:          { color: '#9887ef', label: 'Informa',  sym: '⟶' },
+  SEMANTIC_RELATED: { color: '#9887ef', label: 'Correlato',  sym: '≈' },
+  RECALLS:          { color: '#d28e05', label: 'Richiama',  sym: '↺' },
 }
 
 const ALL_LINK_CFG = { ...RELATION_CFG, ...SEMANTIC_LINK_CFG }
@@ -78,17 +78,17 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const graph = (ForceGraph3DLib as any)({ controlType: 'orbit' })(el)
-      .backgroundColor('#070a12')
+      .backgroundColor('#121215')
       .showNavInfo(false)
       .width(w || 800)
       .height(h || 600)
       .nodeLabel((n: object) => {
         const node = n as GraphNode
-        const typeLabel = node.node_type === 'semantic' ? 'semantic memory'
-          : node.node_type === 'episodic' ? 'episodic memory'
+        const typeLabel = node.node_type === 'semantic' ? 'conoscenza'
+          : node.node_type === 'episodic' ? 'episodio'
           : 'belief'
         const scoreLabel = node.node_type === 'belief' ? 'conf' : 'salience'
-        return `<span style="font-size:11px;color:#e2e8f0">${node.content}<br/><small style="color:#94a3b8">${typeLabel} · ${scoreLabel}: ${(node.confidence * 100).toFixed(0)}%</small></span>`
+        return `<span style="font-size:11px;color:#ececf1">${node.content}<br/><small style="color:#a9a9b4">${typeLabel} · ${scoreLabel}: ${(node.confidence * 100).toFixed(0)}%</small></span>`
       })
       .nodeVal((n: object) => {
         const node = n as GraphNode
@@ -100,14 +100,14 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
         const node = n as GraphNode
         if (selectedNodeRef.current?.id === node.id) return '#ffffff'
         const alpha = Math.round((0.4 + (node.confidence ?? 0.5) * 0.6) * 255).toString(16).padStart(2, '0')
-        if (node.node_type === 'semantic') return `#a78bfa${alpha}`
-        if (node.node_type === 'episodic') return `#f59e0b${alpha}`
-        return `#06b6d4${alpha}`
+        if (node.node_type === 'semantic') return `#9887ef${alpha}`
+        if (node.node_type === 'episodic') return `#d28e05${alpha}`
+        return `#338ced${alpha}`
       })
       .nodeOpacity(0.9)
       .linkColor((l: object) => {
         const link = l as GraphEdge
-        return ALL_LINK_CFG[link.relation]?.color ?? '#475569'
+        return ALL_LINK_CFG[link.relation]?.color ?? '#8c8c97'
       })
       .linkWidth((l: object) => Math.max(0.8, ((l as GraphEdge).weight ?? 0.5) * 2.5))
       .linkLabel((l: object) => {
@@ -190,9 +190,9 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
       const n = node as GraphNode
       if (selectedNode && n.id === selectedNode.id) return '#ffffff'
       const alpha = Math.round((0.4 + (n.confidence ?? 0.5) * 0.6) * 255).toString(16).padStart(2, '0')
-      if (n.node_type === 'semantic') return `#a78bfa${alpha}`
-      if (n.node_type === 'episodic') return `#f59e0b${alpha}`
-      return `#06b6d4${alpha}`
+      if (n.node_type === 'semantic') return `#9887ef${alpha}`
+      if (n.node_type === 'episodic') return `#d28e05${alpha}`
+      return `#338ced${alpha}`
     })
   }, [selectedNode])
 
@@ -218,17 +218,17 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
   // ── Overlay UI ───────────────────────────────────────────────────────────
   if (!webglAvailable) {
     return (
-      <div style={{ width: '100%', height: '100%', overflow: 'auto', background: '#070a12', padding: '20px', color: '#94a3b8' }}>
+      <div style={{ width: '100%', height: '100%', overflow: 'auto', background: '#121215', padding: '20px', color: '#a9a9b4' }}>
         <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ color: '#f59e0b', fontSize: 16 }}>⬡</span>
+          <span style={{ color: '#d28e05', fontSize: 16 }}>⬡</span>
           <span style={{ fontSize: 13 }}>Grafo 3D non disponibile — WebGL disabilitato in questo ambiente</span>
-          <span style={{ marginLeft: 'auto', fontSize: 11, color: '#475569' }}>
-            Coherence: <span style={{ color: '#06b6d4' }}>{(coherenceScore * 100).toFixed(0)}%</span>
+          <span style={{ marginLeft: 'auto', fontSize: 11, color: '#8c8c97' }}>
+            Coerenza: <span style={{ color: '#338ced' }}>{(coherenceScore * 100).toFixed(0)}%</span>
           </span>
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
           <thead>
-            <tr style={{ borderBottom: '1px solid #1e293b', color: '#475569', textAlign: 'left' }}>
+            <tr style={{ borderBottom: '1px solid #2e2e36', color: '#8c8c97', textAlign: 'left' }}>
               <th style={{ padding: '6px 8px' }}>Contenuto</th>
               <th style={{ padding: '6px 8px', width: 90 }}>Tipo</th>
               <th style={{ padding: '6px 8px', width: 60 }}>Conf.</th>
@@ -236,18 +236,18 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
           </thead>
           <tbody>
             {nodes.map(n => (
-              <tr key={n.id} style={{ borderBottom: '1px solid #0f172a' }}>
-                <td style={{ padding: '6px 8px', color: '#e2e8f0', lineHeight: 1.4 }}>{n.content}</td>
-                <td style={{ padding: '6px 8px', color: n.node_type === 'semantic' ? '#a78bfa' : n.node_type === 'episodic' ? '#f59e0b' : '#06b6d4' }}>
-                  {n.node_type === 'semantic' ? 'semantic' : n.node_type === 'episodic' ? 'episodic' : 'belief'}
+              <tr key={n.id} style={{ borderBottom: '1px solid #1a1a1e' }}>
+                <td style={{ padding: '6px 8px', color: '#ececf1', lineHeight: 1.4 }}>{n.content}</td>
+                <td style={{ padding: '6px 8px', color: n.node_type === 'semantic' ? '#9887ef' : n.node_type === 'episodic' ? '#d28e05' : '#338ced' }}>
+                  {n.node_type === 'semantic' ? 'conoscenze' : n.node_type === 'episodic' ? 'episodi' : 'belief'}
                 </td>
-                <td style={{ padding: '6px 8px', color: '#94a3b8' }}>{(n.confidence * 100).toFixed(0)}%</td>
+                <td style={{ padding: '6px 8px', color: '#a9a9b4' }}>{(n.confidence * 100).toFixed(0)}%</td>
               </tr>
             ))}
           </tbody>
         </table>
         {nodes.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '40px 0', color: '#475569' }}>No nodes available</div>
+          <div style={{ textAlign: 'center', padding: '40px 0', color: '#8c8c97' }}>Ancora nessuna convinzione</div>
         )}
       </div>
     )
@@ -255,7 +255,7 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
 
   return (
     <div
-      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#070a12' }}
+      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#121215' }}
     >
       {/* 3D canvas mount point — 3d-force-graph renders into this div */}
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
@@ -278,9 +278,9 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
               style={{
                 display: 'flex', alignItems: 'center', gap: 4,
                 background: off ? 'rgba(10,12,16,0.82)' : `${cfg.color}18`,
-                border: `1px solid ${off ? '#1e293b' : cfg.color + '55'}`,
+                border: `1px solid ${off ? '#2e2e36' : cfg.color + '55'}`,
                 borderRadius: 20, padding: '3px 9px',
-                fontSize: 10, color: off ? '#334155' : cfg.color,
+                fontSize: 11, color: off ? '#8c8c97' : cfg.color,
                 cursor: 'pointer', backdropFilter: 'blur(6px)',
                 transition: 'all 0.15s',
               }}
@@ -290,7 +290,7 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
               {cnt > 0 && (
                 <span style={{
                   background: off ? '#1a2030' : `${cfg.color}28`,
-                  borderRadius: 9, padding: '1px 5px', fontSize: 9,
+                  borderRadius: 9, padding: '1px 5px', fontSize: 11,
                 }}>{cnt}</span>
               )}
             </button>
@@ -301,37 +301,37 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
       {/* Stats bar — bottom left */}
       <div style={{
         position: 'absolute', bottom: 10, left: 10,
-        background: 'rgba(10,10,15,0.82)', border: '1px solid #1e293b',
+        background: 'rgba(10,10,15,0.82)', border: '1px solid #2e2e36',
         borderRadius: 6, padding: '5px 10px',
-        fontSize: 11, color: '#94a3b8', backdropFilter: 'blur(6px)',
+        fontSize: 11, color: '#a9a9b4', backdropFilter: 'blur(6px)',
         display: 'flex', gap: 10, alignItems: 'center', zIndex: 10,
       }}>
         <span>Coherence&nbsp;
-          <span style={{ color: '#06b6d4', fontWeight: 600 }}>
+          <span style={{ color: '#338ced', fontWeight: 600 }}>
             {(coherenceScore * 100).toFixed(0)}%
           </span>
         </span>
-        <span style={{ color: '#1e293b' }}>·</span>
+        <span style={{ color: '#2e2e36' }}>·</span>
         <span>
-          <span style={{ color: '#06b6d4' }}>●</span>
-          &nbsp;{nodes.filter(n => n.node_type === 'belief').length} beliefs
+          <span style={{ color: '#338ced' }}>●</span>
+          &nbsp;{nodes.filter(n => n.node_type === 'belief').length} convinzioni
         </span>
-        <span style={{ color: '#1e293b' }}>·</span>
+        <span style={{ color: '#2e2e36' }}>·</span>
         <span>
-          <span style={{ color: '#a78bfa' }}>●</span>
-          &nbsp;{nodes.filter(n => n.node_type === 'semantic').length} semantic
+          <span style={{ color: '#9887ef' }}>●</span>
+          &nbsp;{nodes.filter(n => n.node_type === 'semantic').length} conoscenze
         </span>
-        <span style={{ color: '#1e293b' }}>·</span>
+        <span style={{ color: '#2e2e36' }}>·</span>
         <span>
-          <span style={{ color: '#f59e0b' }}>●</span>
-          &nbsp;{nodes.filter(n => n.node_type === 'episodic').length} episodic
+          <span style={{ color: '#d28e05' }}>●</span>
+          &nbsp;{nodes.filter(n => n.node_type === 'episodic').length} episodi
         </span>
-        <span style={{ color: '#1e293b' }}>·</span>
-        <span>{edges.length} relations</span>
+        <span style={{ color: '#2e2e36' }}>·</span>
+        <span>{edges.length} relazioni</span>
         {(relCounts['CONTRADICTS'] ?? 0) > 0 && (
           <>
-            <span style={{ color: '#1e293b' }}>·</span>
-            <span style={{ color: '#f43f5e' }}>⚡ {relCounts['CONTRADICTS']} contraddizioni</span>
+            <span style={{ color: '#2e2e36' }}>·</span>
+            <span style={{ color: '#eb6263' }}>⚡ {relCounts['CONTRADICTS']} contraddizioni</span>
           </>
         )}
       </div>
@@ -340,31 +340,31 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
       {selectedNode && (
         <div style={{
           position: 'absolute', top: 0, right: 0, bottom: 0, width: 272,
-          background: 'rgba(8,10,15,0.95)', borderLeft: '1px solid #1e293b',
+          background: 'rgba(8,10,15,0.95)', borderLeft: '1px solid #2e2e36',
           backdropFilter: 'blur(14px)', display: 'flex', flexDirection: 'column',
           overflowY: 'auto', zIndex: 20,
         }}>
           {/* Header */}
           <div style={{
-            padding: '11px 14px 9px', borderBottom: '1px solid #1e293b',
+            padding: '11px 14px 9px', borderBottom: '1px solid #2e2e36',
             display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
           }}>
             <div style={{ flex: 1 }}>
               <div style={{
-                fontSize: 9, textTransform: 'uppercase',
+                fontSize: 11, textTransform: 'uppercase',
                 letterSpacing: '0.08em', marginBottom: 5,
-                color: selectedNode.node_type === 'semantic' ? '#a78bfa' : selectedNode.node_type === 'episodic' ? '#f59e0b' : '#475569',
+                color: selectedNode.node_type === 'semantic' ? '#9887ef' : selectedNode.node_type === 'episodic' ? '#d28e05' : '#8c8c97',
               }}>
-                {selectedNode.node_type === 'semantic' ? 'Semantic Memory' : selectedNode.node_type === 'episodic' ? 'Episodic Memory' : 'Selected Belief'}
+                {selectedNode.node_type === 'semantic' ? 'Conoscenza' : selectedNode.node_type === 'episodic' ? 'Episodio' : 'Convinzione'}
               </div>
-              <div style={{ fontSize: 12, color: '#e2e8f0', lineHeight: 1.55 }}>
+              <div style={{ fontSize: 12, color: '#ececf1', lineHeight: 1.55 }}>
                 {selectedNode.content}
               </div>
             </div>
             <button
               onClick={() => setSelectedNode(null)}
               style={{
-                background: 'none', border: 'none', color: '#475569',
+                background: 'none', border: 'none', color: '#8c8c97',
                 cursor: 'pointer', fontSize: 18, paddingLeft: 8,
                 lineHeight: 1, flexShrink: 0,
               }}
@@ -372,21 +372,21 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
           </div>
 
           {/* Confidence / salience bar */}
-          <div style={{ padding: '9px 14px', borderBottom: '1px solid #1e293b' }}>
+          <div style={{ padding: '9px 14px', borderBottom: '1px solid #2e2e36' }}>
             <div style={{
-              fontSize: 9, color: '#475569', textTransform: 'uppercase',
+              fontSize: 11, color: '#8c8c97', textTransform: 'uppercase',
               letterSpacing: '0.07em', marginBottom: 5,
             }}>
-              {selectedNode.node_type === 'semantic' ? 'Salience × Strength' : 'Confidence'}
+              {selectedNode.node_type === 'semantic' ? 'Importanza × forza' : 'Fiducia'}
             </div>
-            <div style={{ height: 4, background: '#1e293b', borderRadius: 2, overflow: 'hidden', marginBottom: 3 }}>
+            <div style={{ height: 4, background: '#2e2e36', borderRadius: 2, overflow: 'hidden', marginBottom: 3 }}>
               <div style={{
                 height: '100%', width: `${selectedNode.confidence * 100}%`,
-                background: selectedNode.node_type === 'semantic' ? '#a78bfa' : '#06b6d4',
+                background: selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced',
                 borderRadius: 2,
               }} />
             </div>
-            <div style={{ fontSize: 11, color: selectedNode.node_type === 'semantic' ? '#a78bfa' : '#06b6d4' }}>
+            <div style={{ fontSize: 11, color: selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced' }}>
               {(selectedNode.confidence * 100).toFixed(0)}%
             </div>
           </div>
@@ -394,15 +394,15 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
           {/* Tags */}
           {selectedNode.tags.length > 0 && (
             <div style={{
-              padding: '8px 14px', borderBottom: '1px solid #1e293b',
+              padding: '8px 14px', borderBottom: '1px solid #2e2e36',
               display: 'flex', gap: 5, flexWrap: 'wrap',
             }}>
               {selectedNode.tags.map(tag => (
                 <span key={tag} style={{
                   background: selectedNode.node_type === 'semantic' ? '#a78bfa1a' : '#06b6d41a',
-                  border: `1px solid ${selectedNode.node_type === 'semantic' ? '#a78bfa' : '#06b6d4'}30`,
-                  borderRadius: 10, padding: '2px 7px', fontSize: 10,
-                  color: selectedNode.node_type === 'semantic' ? '#a78bfa' : '#06b6d4',
+                  border: `1px solid ${selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced'}30`,
+                  borderRadius: 10, padding: '2px 7px', fontSize: 11,
+                  color: selectedNode.node_type === 'semantic' ? '#9887ef' : '#338ced',
                 }}>{tag}</span>
               ))}
             </div>
@@ -411,13 +411,13 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
           {/* Relations list */}
           <div style={{ padding: '10px 14px', flex: 1 }}>
             <div style={{
-              fontSize: 9, color: '#475569', textTransform: 'uppercase',
+              fontSize: 11, color: '#8c8c97', textTransform: 'uppercase',
               letterSpacing: '0.08em', marginBottom: 8,
             }}>
               Relazioni ({nodeConnections.length})
             </div>
             {nodeConnections.length === 0 ? (
-              <div style={{ fontSize: 11, color: '#334155', fontStyle: 'italic' }}>
+              <div style={{ fontSize: 11, color: '#8c8c97', fontStyle: 'italic' }}>
                 Nessuna relazione
               </div>
             ) : (
@@ -429,26 +429,26 @@ export default function IdentityGraph({ nodes, edges, coherenceScore = 0, active
                   const other = nodes.find(n => n.id === otherId)
                   return (
                     <div key={i} style={{
-                      background: `${cfg?.color ?? '#475569'}0d`,
-                      border: `1px solid ${cfg?.color ?? '#475569'}2e`,
+                      background: `${cfg?.color ?? '#8c8c97'}0d`,
+                      border: `1px solid ${cfg?.color ?? '#8c8c97'}2e`,
                       borderRadius: 8, padding: '7px 10px',
                     }}>
                       <div style={{
                         display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3,
                       }}>
-                        <span style={{ color: cfg?.color ?? '#94a3b8', fontSize: 13 }}>
+                        <span style={{ color: cfg?.color ?? '#a9a9b4', fontSize: 13 }}>
                           {cfg?.sym ?? '→'}
                         </span>
                         <span style={{
-                          fontSize: 10, color: cfg?.color ?? '#94a3b8', fontWeight: 600,
+                          fontSize: 11, color: cfg?.color ?? '#a9a9b4', fontWeight: 600,
                         }}>
                           {isOut ? (cfg?.label ?? e.relation) : `← ${cfg?.label ?? e.relation}`}
                         </span>
-                        <span style={{ fontSize: 9, color: '#475569', marginLeft: 'auto' }}>
+                        <span style={{ fontSize: 11, color: '#8c8c97', marginLeft: 'auto' }}>
                           {(e.weight ?? 0).toFixed(2)}
                         </span>
                       </div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.4 }}>
+                      <div style={{ fontSize: 11, color: '#a9a9b4', lineHeight: 1.4 }}>
                         {other?.content ?? otherId}
                       </div>
                     </div>

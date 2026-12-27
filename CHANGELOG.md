@@ -5,6 +5,107 @@ Format: [version] — date, grouped by category.
 
 ---
 
+## [0.7.0] — 2026-12-27
+
+### Added
+
+- MemKernel 1.2.1 as the memory behind the answers (`MEMORY_BACKEND`). Each exchange becomes short
+  facts in a 128 KB file that corrects itself. It runs inside the backend with the configured chat
+  model. Its two search models (1.3 GB) are downloaded from the new page "Fatti", which also lists
+  every fact. Past exchanges are read at the first start. ECHO's own memory keeps being written and
+  answers whenever MemKernel cannot.
+- Calibration harness and page "Calibrazione". In each session ECHO predicts how it will do on 13
+  tasks; the next session runs them and code checks the answers. It measures overconfidence, how
+  often ECHO gives in to a user who is wrong, and how often it admits a real mistake. The numbers
+  enter ECHO's prompt once there are ten.
+- Tools `echo__predict` and `echo__calibration_report`. Predictions made in the chat are settled
+  only by the user, on the same page.
+- `GET /api/memkernel`, `POST /api/memkernel/install`, `GET /api/calibration`,
+  `POST /api/calibration/run`, `POST /api/calibration/claims/{id}`.
+
+### Changed
+
+- `start.sh` installs MemKernel if the system supports it, and starts without it otherwise.
+
+## [0.6.0] — 2026-12-27
+
+### Security
+
+- The API answers only to this computer. Access from other devices needs `API_TOKEN`, and
+  `start.sh` serves the local network only with `ECHO_LAN=1`. Requests from foreign web pages
+  are refused.
+- MCP servers and child processes no longer inherit the secrets in `.env`. In `data/mcp.json`
+  the `bash` server is off, `filesystem` sees only `/tmp`, access to the home folder is gone and
+  versions are pinned.
+- Self-modification is off by default (`SELF_MODIFICATION_ENABLED`). When on, each change goes
+  to its own branch, must pass the tests and is proposed as a draft pull request.
+
+### Added
+
+- New web interface: overview with KPIs compared with the previous period, response time, token
+  and drive charts, recent messages; grouped navigation with links to each page and `Ctrl/Cmd+K`;
+  one language, one palette checked for colour blindness, small-screen layout.
+- Chat: stop, ask again, copy, votes, details of what each answer used, errors kept visible.
+- Chat: a small live sequence diagram of memory, agents, tools and reasoning. Each arrow opens the
+  request and the result; the reasoning is shown on request. New `step` and `thinking` events in
+  `POST /api/interact`. Reasoning is read from `reasoning_content`, `reasoning` or a leading
+  `<think>` block, and no longer ends up in the answers.
+- `GET /api/metrics` and `POST /api/metrics/{id}/feedback`: cost, speed and votes of every message.
+- `python -m echo.evaluation`: compares configurations on 34 fixed conversations.
+- `POST /api/memory/reindex` to switch embedding model on purpose.
+- CI: ruff, mypy, tests and frontend build.
+
+### Changed
+
+- Specialist agents run only for complex requests, at most three (`AGENT_ROUTING`), and the
+  self-forecast every third message (`SELF_PREDICTION_INTERVAL`), alongside the answer.
+- The prompt carries only the closest wiki pages, not the whole index.
+- One embedding backend is chosen and kept: vectors of different models are never mixed.
+- `llm_client.py`, `pipeline.py` rewritten: one tool loop for all providers, one path for web and
+  Telegram, learning split into isolated steps (`post_interaction.py`).
+- The prediction error compares meanings instead of words, and is `null` when not measurable.
+- Database changes are versioned migrations (`PRAGMA user_version`).
+
+### Fixed
+
+- Anthropic received the system prompt as a message, and could not use tools.
+- Two messages at once could interleave: the interaction lock was never taken.
+- Wiki pages without tags were ignored; similar episodes were returned unranked.
+- Goal actions on files failed because of a wrong import, and failures were not recorded.
+- Telegram answers could arrive twice. MCP connections raised on shutdown.
+- Dozens of swallowed exceptions are now logged.
+
+---
+
+## [0.5.16] — 2026-12-27
+
+### Fixed
+
+- `start.sh` could exit silently while freeing a busy port (`(( i++ ))` returns 1 when
+  `i` is 0, which trips `set -e`), and could hang forever on the backend check because
+  `/health` called the LLM provider and `curl` had no timeout.
+- `start.sh` killed every process connected to ports 8000/5173, browsers included. Only
+  listeners are terminated now.
+- Removed the blocks appended after `wait` in `start.sh`: they ran only once the services
+  had stopped and ended by launching `python -m src.echo`, which does not exist.
+- `start.sh` now stops with a clear message when the backend dies during startup, and
+  reports whether the model answers.
+- `start.sh` checks that `node` actually runs before launching anything, and suggests the
+  Homebrew fix when it does not.
+- `start.sh` and the Vite proxy use `127.0.0.1` instead of `localhost`, which can resolve
+  to `::1` and reach a different server listening on the same port.
+- Belief bootstrap no longer blocks startup: it runs in the background, capped at 120 s,
+  and a failure is logged as an error with its type.
+- Tests could drop the tables of the real database when `SQLITE_PATH` was inherited from
+  the environment. Paths are now always temporary and the `db` fixture enforces it.
+
+### Changed
+
+- `/health` reports process liveness only and no longer returns `lm_studio_available`.
+  The new `/health/llm` runs a real test generation and returns the provider error.
+
+---
+
 ## [0.5.15] — 2026-08-04
 
 Findings from a full read-through of `src/echo` by four parallel `code-reviewer`

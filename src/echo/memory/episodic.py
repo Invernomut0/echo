@@ -8,12 +8,11 @@ import logging
 import math
 import uuid
 from datetime import datetime, timezone
-from typing import Any
 
-from sqlalchemy import Boolean, Column, Float, Integer, String, Text, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from chromadb import Collection
+from sqlalchemy import Boolean, Column, Float, Integer, String, Text, select
 
-from echo.core.db import Base, get_or_create_collection, get_session_factory
+from echo.core.db import Base, get_collection, get_session_factory
 from echo.core.llm_client import llm
 from echo.core.types import MemoryEntry, MemoryType
 
@@ -81,8 +80,9 @@ def _row_to_entry(row: MemoryRow) -> MemoryEntry:
 class EpisodicMemoryStore:
     """Store + retrieve episodic memories using semantic similarity."""
 
-    def __init__(self) -> None:
-        self._collection = get_or_create_collection(_COLLECTION_NAME)
+    @property
+    def _collection(self) -> Collection:
+        return get_collection(_COLLECTION_NAME)
 
     # ------------------------------------------------------------------
     # Write
@@ -148,6 +148,18 @@ class EpisodicMemoryStore:
 
         logger.debug("Stored episodic memory %s (salience=%.2f)", entry.id, entry.salience)
         return entry
+
+    async def update_salience(self, entry: MemoryEntry) -> None:
+        """Recompute and save the salience of a stored memory from its components."""
+        entry.compute_salience()
+        async with get_session_factory()() as session:
+            row = await session.get(MemoryRow, entry.id)
+            if row is None:
+                return
+            for name in ("importance", "novelty", "self_relevance", "emotional_weight",
+                         "salience", "decay_lambda"):
+                setattr(row, name, getattr(entry, name))
+            await session.commit()
 
     # ------------------------------------------------------------------
     # Retrieve
@@ -218,6 +230,8 @@ class EpisodicMemoryStore:
             rows = (await session.execute(stmt)).scalars().all()
 
         entries = [_row_to_entry(r) for r in rows if r.current_strength >= min_strength]
+        entries.sort(key=lambda e: best_dist[e.id])  # SQL returns them in table order
+        entries = entries[:n_results]
 
         # Bulk-update access stats + reinforce strength on retrieval.
         # Accessing a memory "refreshes" it: strength is boosted toward 1.0.
@@ -488,7 +502,7 @@ class EpisodicMemoryStore:
                         await session2.commit()
                 succeeded += 1
             except Exception as exc:  # noqa: BLE001
-                logger.debug("re_embed_missing: skipping %s — %s", row.id[:8], exc)
+                logger.warning("re_embed_missing: skipping %s — %s", row.id[:8], exc)
 
         if succeeded:
             logger.info("Re-embedded %d/%d memories", succeeded, len(rows))

@@ -16,19 +16,19 @@ import { useCuriosityProfile } from '../hooks'
 // ── Constants ─────────────────────────────────────────────────────────────
 
 const SOURCE_META: Record<string, { label: string; color: string; emoji: string }> = {
-  arxiv:      { label: 'arXiv',      color: '#38bdf8', emoji: '📄' },
-  hn:         { label: 'HN',         color: '#f97316', emoji: '🟠' },
-  wikipedia:  { label: 'Wikipedia',  color: '#86efac', emoji: '📖' },
-  duckduckgo: { label: 'DDG',        color: '#c084fc', emoji: '🔍' },
-  brave:      { label: 'Brave',      color: '#fb923c', emoji: '🦁' },
-  fetch:      { label: 'Fetch',      color: '#fbbf24', emoji: '🌐' },
+  arxiv:      { label: 'arXiv',      color: '#338ced', emoji: '📄' },
+  hn:         { label: 'HN',         color: '#e76624', emoji: '🟠' },
+  wikipedia:  { label: 'Wikipedia',  color: '#0aac23', emoji: '📖' },
+  duckduckgo: { label: 'DDG',        color: '#9887ef', emoji: '🔍' },
+  brave:      { label: 'Brave',      color: '#e76624', emoji: '🦁' },
+  fetch:      { label: 'Fetch',      color: '#d28e05', emoji: '🌐' },
 }
 
 const STATUS_META: Record<string, { label: string; color: string; dot: string }> = {
-  running:   { label: 'Running',   color: '#22d3ee', dot: '#22d3ee' },
-  completed: { label: 'Done',      color: '#4ade80', dot: '#4ade80' },
-  skipped:   { label: 'Skipped',   color: '#94a3b8', dot: '#94a3b8' },
-  error:     { label: 'Error',     color: '#f43f5e', dot: '#f43f5e' },
+  running:   { label: 'In corso',   color: '#338ced', dot: '#338ced' },
+  completed: { label: 'Concluso',      color: '#0aac23', dot: '#0aac23' },
+  skipped:   { label: 'Saltati',   color: '#a9a9b4', dot: '#a9a9b4' },
+  error:     { label: 'Errore',     color: '#eb6263', dot: '#eb6263' },
 }
 
 const POLL_INTERVAL_MS = 8_000
@@ -36,14 +36,14 @@ const POLL_INTERVAL_MS = 8_000
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 function fmtTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 function fmtDate(iso: string): string {
   const d = new Date(iso)
   const today = new Date()
-  if (d.toDateString() === today.toDateString()) return `Today · ${fmtTime(iso)}`
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' + fmtTime(iso)
+  if (d.toDateString() === today.toDateString()) return `Oggi, ${fmtTime(iso)}`
+  return d.toLocaleDateString('it-IT', { month: 'short', day: 'numeric' }) + ' · ' + fmtTime(iso)
 }
 
 function fmtDuration(start: string, end: string | null): string {
@@ -75,13 +75,13 @@ function SourceBar({ bySource }: { bySource: Record<string, number> }) {
   const sources = Object.entries(bySource).filter(([, n]) => n > 0)
   return (
     <div style={{ marginTop: 8 }}>
-      <div style={{ fontSize: 10, color: '#475569', letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 5 }}>
+      <div style={{ fontSize: 11, color: '#8c8c97', letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 5 }}>
         Sources · {total} results
       </div>
       {/* Stacked bar */}
       <div className="curiosity-source-bar">
         {sources.map(([src, n]) => {
-          const meta = SOURCE_META[src] ?? { color: '#64748b', label: src, emoji: '•' }
+          const meta = SOURCE_META[src] ?? { color: '#8c8c97', label: src, emoji: '•' }
           return (
             <div
               key={src}
@@ -95,10 +95,10 @@ function SourceBar({ bySource }: { bySource: Record<string, number> }) {
       {/* Legend */}
       <div className="curiosity-source-legend">
         {sources.map(([src, n]) => {
-          const meta = SOURCE_META[src] ?? { color: '#64748b', label: src, emoji: '•' }
+          const meta = SOURCE_META[src] ?? { color: '#8c8c97', label: src, emoji: '•' }
           return (
             <span key={src} className="curiosity-source-chip" style={{ '--chip-color': meta.color } as React.CSSProperties}>
-              <span style={{ color: meta.color, fontSize: 9, marginRight: 3 }}>■</span>
+              <span style={{ color: meta.color, fontSize: 11, marginRight: 3 }}>■</span>
               {meta.label} <span style={{ opacity: 0.6 }}>{n}</span>
             </span>
           )
@@ -118,12 +118,12 @@ function FindingsAccordion({ findings }: { findings: CuriosityFinding[] }) {
         onClick={() => setOpen(o => !o)}
       >
         <span>{open ? '▾' : '▸'}</span>
-        <span>{findings.length} finding{findings.length !== 1 ? 's' : ''} stored</span>
+        <span>{findings.length} finding{findings.length !== 1 ? 's' : ''} salvati</span>
       </button>
       {open && (
         <div className="curiosity-findings-list">
           {findings.map((f, i) => {
-            const meta = SOURCE_META[f.source] ?? { color: '#64748b', label: f.source, emoji: '•' }
+            const meta = SOURCE_META[f.source] ?? { color: '#8c8c97', label: f.source, emoji: '•' }
             return (
               <div key={i} className="curiosity-finding-row">
                 <span style={{ color: meta.color, fontSize: 11, flexShrink: 0 }}>{meta.emoji}</span>
@@ -135,10 +135,10 @@ function FindingsAccordion({ findings }: { findings: CuriosityFinding[] }) {
                   ) : (
                     <span className="curiosity-finding-title" style={{ cursor: 'default' }}>{f.title}</span>
                   )}
-                  <div style={{ fontSize: 10, color: '#475569', marginTop: 1 }}>
+                  <div style={{ fontSize: 11, color: '#8c8c97', marginTop: 1 }}>
                     <span style={{ color: meta.color }}>{meta.label}</span>
                     {' · '}
-                    <span style={{ color: '#a78bfa' }}>{f.topic}</span>
+                    <span style={{ color: '#9887ef' }}>{f.topic}</span>
                   </div>
                 </div>
               </div>
@@ -164,20 +164,20 @@ function CycleCard({ cycle }: { cycle: CycleRecord }) {
             className="curiosity-status-dot"
             style={{ background: st.dot, boxShadow: isRunning ? `0 0 8px ${st.dot}` : 'none' }}
           />
-          <span style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 500 }}>
+          <span style={{ fontSize: 12, color: '#ececf1', fontWeight: 500 }}>
             {fmtDate(cycle.started_at)}
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {cycle.idle_seconds !== null && (
-            <span style={{ fontSize: 10, color: '#475569' }}>
-              idle {fmtIdle(cycle.idle_seconds)}
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>
+              inattività {fmtIdle(cycle.idle_seconds)}
             </span>
           )}
           <span className="curiosity-status-badge" style={{ color: st.color, borderColor: st.color + '33' }}>
             {isRunning ? '⟳ ' : ''}{st.label}
           </span>
-          <span style={{ fontSize: 10, color: '#334155' }}>
+          <span style={{ fontSize: 11, color: '#8c8c97' }}>
             {fmtDuration(cycle.started_at, cycle.finished_at)}
           </span>
         </div>
@@ -185,7 +185,7 @@ function CycleCard({ cycle }: { cycle: CycleRecord }) {
 
       {/* Skip reason */}
       {cycle.skip_reason && (
-        <div style={{ fontSize: 11, color: '#64748b', marginTop: 6, fontStyle: 'italic' }}>
+        <div style={{ fontSize: 11, color: '#8c8c97', marginTop: 6, fontStyle: 'italic' }}>
           ↳ {cycle.skip_reason}
         </div>
       )}
@@ -193,8 +193,8 @@ function CycleCard({ cycle }: { cycle: CycleRecord }) {
       {/* Topics */}
       {cycle.topics_searched.length > 0 && (
         <div style={{ marginTop: 8 }}>
-          <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 5 }}>
-            Topics searched
+          <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 5 }}>
+            Argomenti cercati
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {cycle.topics_searched.map((t) => <TopicPill key={t} text={t} />)}
@@ -203,8 +203,8 @@ function CycleCard({ cycle }: { cycle: CycleRecord }) {
       )}
       {cycle.topics_proposed.length > 0 && cycle.topics_searched.length === 0 && (
         <div style={{ marginTop: 8 }}>
-          <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 5 }}>
-            Topics proposed
+          <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 5 }}>
+            Argomenti proposti
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {cycle.topics_proposed.map((t) => (
@@ -221,15 +221,15 @@ function CycleCard({ cycle }: { cycle: CycleRecord }) {
       {isCompleted && (
         <div className="curiosity-stats-row">
           <span className="curiosity-stat">
-            <span className="curiosity-stat-n">{cycle.total_found}</span> found
+            <span className="curiosity-stat-n">{cycle.total_found}</span> trovati
           </span>
           <span className="curiosity-stat-sep">·</span>
           <span className="curiosity-stat">
-            <span className="curiosity-stat-n" style={{ color: '#4ade80' }}>{cycle.total_stored}</span> stored
+            <span className="curiosity-stat-n" style={{ color: '#0aac23' }}>{cycle.total_stored}</span> salvati
           </span>
           <span className="curiosity-stat-sep">·</span>
           <span className="curiosity-stat">
-            <span className="curiosity-stat-n" style={{ color: '#94a3b8' }}>{cycle.total_deduped}</span> deduped
+            <span className="curiosity-stat-n" style={{ color: '#a9a9b4' }}>{cycle.total_deduped}</span> doppioni
           </span>
         </div>
       )}
@@ -256,20 +256,20 @@ function StatsHeader({
     <div className="curiosity-stats-header">
       <div className="curiosity-stat-cards">
         <div className="curiosity-stat-card">
-          <div className="curiosity-stat-card-label">Cycles run</div>
+          <div className="curiosity-stat-card-label">Cicli</div>
           <div className="curiosity-stat-card-value">{stats.total_cycles}</div>
         </div>
         <div className="curiosity-stat-card">
-          <div className="curiosity-stat-card-label">Completed</div>
-          <div className="curiosity-stat-card-value" style={{ color: '#4ade80' }}>{stats.completed}</div>
+          <div className="curiosity-stat-card-label">Conclusi</div>
+          <div className="curiosity-stat-card-value" style={{ color: '#0aac23' }}>{stats.completed}</div>
         </div>
         <div className="curiosity-stat-card">
-          <div className="curiosity-stat-card-label">Skipped</div>
-          <div className="curiosity-stat-card-value" style={{ color: '#94a3b8' }}>{stats.skipped}</div>
+          <div className="curiosity-stat-card-label">Saltati</div>
+          <div className="curiosity-stat-card-value" style={{ color: '#a9a9b4' }}>{stats.skipped}</div>
         </div>
         <div className="curiosity-stat-card">
-          <div className="curiosity-stat-card-label">Memories stored</div>
-          <div className="curiosity-stat-card-value" style={{ color: '#a78bfa' }}>{stats.total_stored}</div>
+          <div className="curiosity-stat-card-label">Ricordi salvati</div>
+          <div className="curiosity-stat-card-value" style={{ color: '#9887ef' }}>{stats.total_stored}</div>
         </div>
       </div>
 
@@ -279,12 +279,12 @@ function StatsHeader({
           <span
             className="curiosity-status-dot"
             style={{
-              background: is_running ? '#22d3ee' : '#334155',
-              boxShadow: is_running ? '0 0 8px #22d3ee' : 'none',
+              background: is_running ? '#338ced' : '#8c8c97',
+              boxShadow: is_running ? '0 0 8px #338ced' : 'none',
             }}
           />
-          <span style={{ fontSize: 11, color: is_running ? '#22d3ee' : '#64748b' }}>
-            {is_running ? 'Running…' : 'Idle'}
+          <span style={{ fontSize: 11, color: is_running ? '#338ced' : '#8c8c97' }}>
+            {is_running ? 'In corso…' : 'In attesa'}
           </span>
         </div>
 
@@ -293,14 +293,14 @@ function StatsHeader({
           className="curiosity-trigger-btn"
           onClick={onTrigger}
           disabled={triggering || is_running}
-          title="Manually trigger a curiosity cycle"
+          title="Avvia subito una ricerca autonoma"
         >
           {triggering || is_running ? (
             <span className="curiosity-spinner" />
           ) : (
             '⚡'
           )}
-          {triggering ? 'Running…' : 'Trigger Cycle'}
+          {triggering ? 'In corso…' : 'Avvia una ricerca'}
         </button>
       </div>
     </div>
@@ -313,8 +313,8 @@ function RecentlySearched({ topics }: { topics: string[] }) {
   if (topics.length === 0) return null
   return (
     <div className="curiosity-recently-searched">
-      <div style={{ fontSize: 10, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}>
-        Recently searched (cache)
+      <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}>
+        Cercati di recente
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
         {topics.map((t) => (
@@ -353,15 +353,15 @@ function InterestProfileSection({
   if (topics.length === 0) {
     return (
       <div className="coevo-section">
-        <div className="coevo-section-title">◉ Interest Profile</div>
-        <div className="coevo-empty">No interests tracked yet. Start chatting to build your profile.</div>
+        <div className="coevo-section-title">Interessi</div>
+        <div className="coevo-empty">Ancora nessun interesse. Il profilo si forma parlando con ECHO.</div>
       </div>
     )
   }
   return (
     <div className="coevo-section">
-      <div className="coevo-section-title">◉ Interest Profile
-        <span className="coevo-section-subtitle">{topics.length} tracked topics</span>
+      <div className="coevo-section-title">Interessi
+        <span className="coevo-section-subtitle">{topics.length} argomenti seguiti</span>
       </div>
       <div className="coevo-topic-list">
         {topics.map(t => (
@@ -379,7 +379,7 @@ function InterestProfileSection({
             </div>
             <button
               className="coevo-exclude-btn"
-              title="Exclude this topic"
+              title="Escludi questo argomento"
               onClick={() => onExclude(t.topic)}
             >✕</button>
           </div>
@@ -401,8 +401,8 @@ function ZpdZoneSection({
   if (topics.length === 0) return null
   return (
     <div className="coevo-section">
-      <div className="coevo-section-title">⟡ ZPD Zone
-        <span className="coevo-section-subtitle">adjacent, unexplored topics</span>
+      <div className="coevo-section-title">Da esplorare
+        <span className="coevo-section-subtitle">argomenti vicini ai tuoi interessi</span>
       </div>
       <div className="coevo-zpd-list">
         {topics.map(t => (
@@ -410,9 +410,9 @@ function ZpdZoneSection({
             <span className="coevo-zpd-label">{t}</span>
             <button
               className="coevo-explore-btn"
-              title="Ask ECHO to explore this topic now"
+              title="Chiedi a ECHO di cercare ora"
               onClick={() => onExplore(t)}
-            >Explore →</button>
+            >Esplora</button>
           </div>
         ))}
       </div>
@@ -459,17 +459,17 @@ function PendingFindingsSection({
   if (findings.length === 0) {
     return (
       <div className="coevo-section">
-        <div className="coevo-section-title">✦ Pending Findings
-          <span className="coevo-section-subtitle">stimuli waiting to be shown</span>
+        <div className="coevo-section-title">Scoperte in attesa
+          <span className="coevo-section-subtitle">da mostrarti alla prossima occasione</span>
         </div>
-        <div className="coevo-empty">No pending findings. They appear after curiosity cycles match your interests.</div>
+        <div className="coevo-empty">Nessuna scoperta in attesa. Compaiono quando una ricerca incontra i tuoi interessi.</div>
       </div>
     )
   }
   return (
     <div className="coevo-section">
-      <div className="coevo-section-title">✦ Pending Findings
-        <span className="coevo-section-subtitle">{findings.length} queued</span>
+      <div className="coevo-section-title">Scoperte in attesa
+        <span className="coevo-section-subtitle">{findings.length} in coda</span>
       </div>
       <div className="coevo-findings-list">
         {findings.map(f => (
@@ -519,7 +519,7 @@ export default function CuriosityPanel() {
     setTriggerMsg(null)
     try {
       const r = await triggerCuriosityCycle()
-      setTriggerMsg(r.stored > 0 ? `✓ Stored ${r.stored} new memories` : '↷ Cycle complete (0 new)')
+      setTriggerMsg(r.stored > 0 ? `Ricerca conclusa: ${r.stored} nuovi ricordi` : 'Ricerca conclusa, nulla di nuovo')
       await load()
       refreshProfile()
     } catch (e) {
@@ -557,10 +557,10 @@ export default function CuriosityPanel() {
       {/* Title bar */}
       <div className="curiosity-title-bar">
         <span className="curiosity-title">
-          <span style={{ color: '#22d3ee' }}>◈</span> Curiosity Engine
+          <span style={{ color: '#338ced' }}>◈</span> Fonti
         </span>
         <span className="curiosity-subtitle">
-          Autonomous idle-time knowledge acquisition
+          ECHO cerca da solo quando non lo usi
         </span>
         <SourceLegend />
       </div>
@@ -598,16 +598,16 @@ export default function CuriosityPanel() {
 
           {/* Cycle timeline */}
           <div className="curiosity-timeline-label">
-            Activity Timeline
-            <span style={{ marginLeft: 8, color: '#334155', fontWeight: 400 }}>
-              ({data.cycles.length} record{data.cycles.length !== 1 ? 's' : ''})
+            Cronologia
+            <span style={{ marginLeft: 8, color: '#8c8c97', fontWeight: 400 }}>
+              ({data.cycles.length})
             </span>
           </div>
 
           {data.cycles.length === 0 ? (
             <div className="curiosity-empty">
-              No curiosity cycles recorded yet.<br />
-              Cycles run automatically when ECHO is idle, or trigger one manually above.
+              Ancora nessuna ricerca.<br />
+              Partono da sole quando ECHO è inattivo, oppure avviane una qui sopra.
             </div>
           ) : (
             <div className="curiosity-feed">
@@ -619,7 +619,7 @@ export default function CuriosityPanel() {
         </>
       ) : (
         <div className="curiosity-loading">
-          <span className="curiosity-spinner" /> Loading curiosity data…
+          <span className="curiosity-spinner" /> Caricamento…
         </div>
       )}
     </div>

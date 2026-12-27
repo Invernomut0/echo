@@ -268,12 +268,10 @@ class AdaptiveDriveEngine:
             if score_a >= score_b:
                 winner, loser = drive_a, drive_b
                 loser_val = val_b
-                winner_state, loser_state = state_a, state_b
                 score_w, score_l = score_a, score_b
             else:
                 winner, loser = drive_b, drive_a
                 loser_val = val_a
-                winner_state, loser_state = state_b, state_a
                 score_w, score_l = score_b, score_a
 
             suppression = min(0.05, (loser_val - 0.5) * 0.1)

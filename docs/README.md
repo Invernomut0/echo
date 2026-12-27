@@ -42,6 +42,8 @@
 - [Setup & Installation](development/setup.md) — requirements, env vars, first run
 - [Configuration](development/configuration.md) — all settings and `.env` variables
 - [Testing](development/testing.md) — test suite structure and how to run tests
+- [Performance](development/performance.md) — what one message costs and how to reduce it
+- [Evaluation](development/evaluation.md) — how to compare two configurations
 
 ---
 
@@ -58,7 +60,7 @@ uv sync --extra dev
 ollama pull nomic-embed-text
 
 # Run backend
-uv run uvicorn echo.api.server:app --host 0.0.0.0 --port 8000
+uv run uvicorn echo.api.server:app --port 8000
 
 # Open the UI
 open http://localhost:8000

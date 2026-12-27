@@ -114,7 +114,7 @@ class LearningEngine:
         prediction_error = getattr(self, '_last_prediction_error', 0.5)
 
         # META-LEARNING: observe and get adaptive alpha
-        meta_quality = await self.meta.observe(
+        await self.meta.observe(
             prediction_error=prediction_error,
             interaction_type=interaction_type,
             user_engagement=user_engagement,

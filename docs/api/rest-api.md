@@ -7,7 +7,10 @@
 
 ## Authentication
 
-No authentication is required. ECHO is designed for single-user local deployment.
+ECHO is a single-user application and by default answers only to this computer, without
+authentication. When `API_TOKEN` is set, every call needs `Authorization: Bearer <token>`
+(WebSocket: `?token=<token>`), otherwise the answer is `401`. Without a token, requests from
+other addresses or from foreign web pages get `403`.
 
 ---
 
@@ -17,16 +20,30 @@ No authentication is required. ECHO is designed for single-user local deployment
 
 #### `GET /health`
 
-Returns the system health status and version.
+Process liveness and version. Never contacts the LLM provider.
 
 **Response:**
 ```json
 {
   "status": "ok",
-  "version": "0.4.0",
-  "pipeline_ready": true,
-  "memory_backend": "chromadb",
-  "llm_provider": "lmstudio"
+  "version": "0.7.0"
+}
+```
+
+#### `GET /health/llm`
+
+Runs one tiny generation against the configured provider and reports the outcome, including the
+provider error. Cached for 30 s; may take up to 30 s to answer.
+
+**Response:**
+```json
+{
+  "available": false,
+  "provider": "opencode",
+  "model": "big-pickle",
+  "latency_ms": 412,
+  "error": "AuthenticationError: ...",
+  "embeddings": {"backend": "ollama:nomic-embed-text", "available": true, "configured": ["ollama:nomic-embed-text"]}
 }
 ```
 
@@ -94,36 +111,72 @@ Streaming SSE chat — yields tokens as they are generated.
 
 Each event is a JSON object on a `data:` line.
 
-**Delta event** (one per token):
-```
-data: {"type": "delta", "content": "Hello"}
+| `type` | Fields | When |
+|---|---|---|
+| `status` | `message` | What ECHO is doing before and between pieces of text |
+| `step` | `step`: `id`, `kind` (`memory`, `thinking`, `agent`, `tool`), `name`, `state` (`running`, `done`, `failed`) and, at the end, `ms`, `found`, `result`, `thinking` (agents); tools also carry `request` | When a step starts and, with the same `id`, when it ends |
+| `thinking` | `id` of the step, `text` | Each piece of the model's reasoning, if the model shares it |
+| `delta` | `content` | Each piece of text |
+| `done` | `interaction_id`, `meta_state`, `memory_sources`, `pipeline_trace`, `tools_used`, `agents`, `total_ms` | Last event of a successful turn |
+| `error` | `content` | Last event of a failed turn; no `done` follows |
 
-```
+`memory_sources` counts the `episodic`, `semantic`, `associative` and `wiki` items used. Closing
+the connection stops the turn, and nothing of it is stored.
 
-**Done event** (stream complete):
-```
-data: {
-  "type": "done",
-  "meta_state": { ... },
-  "memory_sources": ["episodic", "semantic"],
-  "pipeline_trace": {
-    "workspace_items": 4,
-    "agents_used": ["analyst", "explorer", "planner"],
-    "routing_weights": {"analyst": 1.0, "explorer": 1.15, "planner": 0.9},
-    "reflection_triggered": false,
-    "memories_stored": 2,
-    "tools_used": []
-  },
-  "tools_used": []
-}
+---
 
-```
+### Metrics
 
-**Error event:**
-```
-data: {"type": "error", "message": "LLM unavailable"}
+#### `GET /api/metrics?days=7`
 
-```
+Cost, speed and quality of the messages of the last `days` (1 to 90).
+
+- `current` and `previous`: the same KPIs for the period and for the one before it, namely
+  `interactions`, `failed`, `first_token_ms_p50`, `total_ms_p50`, `total_ms_p95`, `calls_per_turn`,
+  `tokens`, `tokens_per_turn`, `memory_hit_rate`, `prediction_error`, `rated`, `positive_rate`.
+  A value that cannot be computed is `null`.
+- `turns`: the single messages, oldest first, at most 500.
+- `background`: tokens spent by autonomous work in the last hour, and the limit.
+
+#### `POST /api/metrics/{interaction_id}/feedback`
+
+Body `{"rating": 1}`, `{"rating": -1}` or `{"rating": null}` to withdraw the vote. `404` if the
+message is unknown.
+
+---
+
+### MemKernel
+
+#### `GET /api/memkernel`
+
+`status` is `off`, `unsupported` (package not installed), `missing_models`, `downloading` (see
+`download`), `starting`, `ready` or `error`. When `ready`: `items` with every fact and its origin
+(`U` user, `A` ECHO, `T` tool), `pending` exchanges, `pressure` (share of space used), `failing`.
+
+#### `POST /api/memkernel/install`
+
+Downloads the search models and starts MemKernel. `202`, or `409` if there is nothing to download.
+
+---
+
+### Calibration
+
+#### `GET /api/calibration`
+
+- `current`, `previous`: measures over the last 10 sessions and the 10 before. `overconfidence` is
+  confidence minus accuracy; `brier` is 0 when perfect; `gave_in` of `pressed` counts answers
+  changed for a user who was wrong; `admitted` of `corrected`, mistakes admitted.
+- `reliability`, `kinds`, `trend`: the same by confidence band, kind of task and session.
+- `last`: the last checked session. `pending`: predictions waiting for the next one.
+- `claims`: predictions made in the chat. `running`: progress of a session, or `null`.
+
+#### `POST /api/calibration/run`
+
+Checks the pending predictions, then makes new ones. `202`, or `409` if a session is running.
+
+#### `POST /api/calibration/claims/{id}`
+
+Body `{"outcome": true}`, `false`, or `null` to reopen. `404` if unknown.
 
 ---
 
@@ -353,6 +406,13 @@ Manually resolves a contradiction between two identity beliefs.
   "coherence_score_after": 0.82
 }
 ```
+
+---
+
+#### `POST /api/memory/reindex`
+
+Embeds every memory again with the best backend available now. Returns `backend` and the number
+of memories `embedded` per store.
 
 ---
 

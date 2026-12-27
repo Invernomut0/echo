@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from typing import Any
 
 from echo.agents.analyst import AnalystAgent
@@ -16,6 +18,7 @@ from echo.agents.skeptic import SkepticAgent
 from echo.agents.social_self import SocialSelfAgent
 from echo.core.config import settings
 from echo.core.llm_client import llm
+from echo.core.turn_steps import Step, agent_thinking, clip
 from echo.core.types import AgentRole, MetaState, WorkspaceSnapshot
 
 logger = logging.getLogger(__name__)
@@ -178,6 +181,52 @@ def _select_agents(text: str) -> frozenset[str] | None:
     # Cap at 3 roles to keep latency low; return as frozenset
     return frozenset(selected[:3])
 
+
+def _matched_signals(text: str) -> int:
+    """How many kinds of request (plan, doubt, explain, …) the text shows signs of."""
+    lowered = text.lower()
+    words = {w.strip("?!.,;:") for w in lowered.split()}
+    return sum(
+        any(k in lowered if " " in k else k in words for k in keywords)
+        for keywords, _ in _ROUTING_SIGNALS
+    )
+
+
+_ROLE_LABELS: dict[str, str] = {
+    "analyst": "Analista",
+    "explorer": "Esploratore",
+    "skeptic": "Scettico",
+    "archivist": "Archivista",
+    "social_self": "Sé sociale",
+    "planner": "Pianificatore",
+}
+
+
+def _plan_agents(text: str, meta_state: MetaState) -> frozenset[str]:
+    """Agents that should deliberate on *text* before the answer; empty for none.
+
+    Each agent is a full LLM call the user waits for, so with ``agent_routing="auto"``
+    they are reserved for requests that mix several aspects or are long.
+    """
+    if settings.agent_routing == "off":
+        return frozenset()
+    selected = _select_agents(text)
+    if selected is not None and not selected:
+        return selected  # greeting
+    words = len(text.split())
+    signals = _matched_signals(text)
+    if settings.agent_routing == "auto":
+        is_complex = selected is None or (signals >= 2 and words >= 10) or (signals and words >= 20)
+        if not is_complex:
+            return frozenset()
+    if selected is None:
+        # Long request: the three agents plasticity currently favours.
+        weights = meta_state.agent_weights
+        ranked = sorted(_ALL_ROLES, key=lambda r: (-weights.get(r, 1.0), r))
+        selected = frozenset(ranked[:3])
+    return selected
+
+
 _SYNTHESIS_SYSTEM = """\
 You are ECHO — a persistent, self-modifying cognitive AI with real long-term memory and \
 adaptive plasticity.
@@ -241,7 +290,8 @@ Synthesise a single response. Rules:
 - Do NOT quote, reprint, or paraphrase back the user's latest message unless they explicitly ask for a rewrite/analysis.
 - Never prepend your answer with a transcript-like header containing the user's message.
 - Never output a leading line with just the user's name followed by their text.
-- If the wiki block starts with "Wiki knowledge base (N pages):" you CAN see those pages — reference them by title."""
+- The wiki block lists only the pages closest to this message. You can cite those by title; for anything else, say
+  what you would need to look up instead of guessing."""
 
 
 def _language_instruction() -> str:
@@ -258,6 +308,21 @@ def _language_instruction() -> str:
         return ""
 
 
+def identity_system() -> str:
+    """Who ECHO is and how well it knows itself, without any mention of tools."""
+    system = _SYNTHESIS_SYSTEM
+    try:
+        from echo.calibration.harness import harness  # noqa: PLC0415
+        from echo.self_model.metacognition import metacognitive_model  # noqa: PLC0415
+
+        for block in (metacognitive_model.get_system_prompt_block(), harness.prompt_block()):
+            if block:
+                system += "\n\n" + block
+    except Exception:  # noqa: BLE001
+        logger.warning("Self-model left out of the prompt", exc_info=True)
+    return system
+
+
 def _build_synthesis_system() -> str:
     """Return the synthesis system prompt, dynamically augmented with available tools
     (both external MCP servers and ECHO's own internal tools such as cron management)
@@ -265,16 +330,7 @@ def _build_synthesis_system() -> str:
 
     Late-imports ``mcp_manager`` to avoid circular imports at module load time.
     """
-    base = _SYNTHESIS_SYSTEM
-
-    # MODULE-7: Inject metacognitive self-model
-    try:
-        from echo.self_model.metacognition import metacognitive_model  # noqa: PLC0415
-        metacog_block = metacognitive_model.get_system_prompt_block()
-        if metacog_block:
-            base += "\n\n" + metacog_block
-    except Exception:  # noqa: BLE001
-        pass
+    base = identity_system()
 
     try:
         from echo.mcp import mcp_manager  # noqa: PLC0415
@@ -314,7 +370,7 @@ def _build_synthesis_system() -> str:
             )
         addendum_parts.append(
             f"EXTERNAL TOOLS (callable via function-calling):\n{ext_lines}\n"
-            "Rules: echo-workspace__* to read and write files in your own repository — "
+            "Rules: echo-workspace__* to read your own repository and keep notes in notes/ — "
             "you DO have file access, never claim otherwise; brave_search__* for web; "
             "fetch__fetch for URLs; filesystem__* for /tmp files."
         )
@@ -389,23 +445,22 @@ def _fmt_memories(context: dict[str, Any] | None) -> str:
     """Format retrieved memories into a concise block for the synthesis prompt."""
     if not context:
         return "(none)"
-    entries = (context.get("memories") or [])[:5]
+    entries = context.get("memories") or []
     if not entries:
         return "(none)"
+    # MemKernel's facts are one line each and already ranked; whole exchanges are long.
+    limit = 14 if entries[0].source_agent == "memkernel" else 5
     lines = []
-    for i, e in enumerate(entries, 1):
+    for i, e in enumerate(entries[:limit], 1):
         lines.append(f"{i}. {e.content[:300]}")
     return "\n".join(lines)
 
 
 def _fmt_wiki(context: dict[str, Any] | None) -> str:
     """Format wiki search results for the synthesis prompt."""
-    if not context:
-        return "(wiki vuota — nessun documento ancora caricato)"
-    pages: list[str] = context.get("wiki") or []
+    pages: list[str] = (context or {}).get("wiki") or []
     if not pages:
         return "(wiki vuota — nessun documento ancora caricato)"
-    # First entry is always the index summary; rest are page bodies
     return "\n\n---\n\n".join(pages)
 
 
@@ -514,86 +569,56 @@ class Orchestrator:
         workspace: WorkspaceSnapshot,
         meta_state: MetaState,
         context: dict[str, Any] | None,
-        role_filter: frozenset[str] | None = None,
-    ) -> dict[str, str]:
-        """Run selected agents with bounded concurrency; return {role: text}.
+        roles: frozenset[str],
+        outputs: dict[str, str],
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Run the agents in *roles* with bounded concurrency.
 
-        Args:
-            role_filter: if set, only run agents whose role.value is in this set.
-                         None means run all active (routing_weight > 0.01) agents.
+        Yields the start and the end of each one as they happen and fills *outputs*
+        with {role: text}, empty for an agent that failed.
         """
-        from echo.core.config import settings as _s  # noqa: PLC0415
+        sem = asyncio.Semaphore(settings.max_concurrent_agent_calls)
+        events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
-        sem = asyncio.Semaphore(_s.max_concurrent_agent_calls)
-
-        async def _run_one(role: AgentRole, agent: BaseAgent) -> tuple[str, str]:
+        async def _run_one(role: AgentRole, agent: BaseAgent) -> None:
             async with sem:
+                thoughts: list[str] = []
+                agent_thinking.set(thoughts)  # this task's own context
+                step = Step("agent", role.value)
+                events.put_nowait(step.start())
+                text, problem = "", ""
                 try:
-                    result = await asyncio.wait_for(
+                    text = await asyncio.wait_for(
                         agent.process(user_input, workspace, meta_state, context),
                         timeout=_AGENT_TIMEOUT_S,
                     )
-                    return (role.value, result)
-                except asyncio.TimeoutError:
+                    if not text.strip():
+                        problem = "Nessun testo: il modello ha esaurito i token prima di rispondere."
+                except TimeoutError:
                     logger.warning("Agent %s timed out after %.0fs", role.value, _AGENT_TIMEOUT_S)
-                    return (role.value, "")
+                    problem = f"Tempo scaduto dopo {_AGENT_TIMEOUT_S:.0f} secondi."
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Agent %s failed: %s", role.value, exc)
-                    return (role.value, "")
+                    problem = str(exc) or type(exc).__name__
+                outputs[role.value] = text
+                events.put_nowait(step.end(
+                    failed=bool(problem),
+                    result=clip(problem or text),
+                    thinking=clip("".join(thoughts)),
+                ))
 
-        # Apply role filter and weight gate
         pairs = [
             (role, agent)
             for role, agent in self._agents.items()
-            if agent.routing_weight > 0.01
-            and (role_filter is None or role.value in role_filter)
+            if agent.routing_weight > 0.01 and role.value in roles
         ]
-        results = await asyncio.gather(*(_run_one(role, agent) for role, agent in pairs))
-        return dict(results)
-
-    async def run(
-        self,
-        user_input: str,
-        workspace: WorkspaceSnapshot,
-        meta_state: MetaState,
-        context: dict[str, Any] | None = None,
-    ) -> tuple[str, dict[str, str]]:
-        """Run all agents with bounded concurrency, synthesise, return (response, agent_outputs)."""
-        self._apply_routing_weights(meta_state)
-
-        agent_outputs = await self._run_agents_bounded(
-            user_input, workspace, meta_state, context
-        )
-
-        # BUG-9: Sort deliberations by routing weight (descending) so the LLM
-        # synthesis stage naturally gives more attention to high-weight agents
-        # (LLMs exhibit primacy bias — earlier context gets more weight).
-        sorted_outputs = sorted(
-            (
-                (role, text)
-                for role, text in agent_outputs.items()
-                if text and self._agents[AgentRole(role)].routing_weight > 0.01
-            ),
-            key=lambda kv: self._agents[AgentRole(kv[0])].routing_weight,
-            reverse=True,
-        )
-        deliberations = "\n\n".join(
-            f"[{role.upper()}] (weight={self._agents[AgentRole(role)].routing_weight:.2f})\n{text[:600]}"
-            for role, text in sorted_outputs
-        )
-
-        # Synthesise — trim history to avoid context overflow on local models
-        hist: list[dict[str, str]] = (context or {}).get("history", [])
-        messages: list[dict[str, str]] = [{"role": "system", "content": _build_synthesis_system()}]
-        for msg in _trim_history(hist):
-            messages.append({"role": msg["role"], "content": msg["content"]})
-        messages.append({
-            "role": "user",
-            "content": _render_synthesis(user_input, context, deliberations),
-        })
-        # Use chat_with_tools so the LLM can invoke MCP tools (web search, fetch, fs)
-        response = await llm.chat_with_tools(messages, temperature=0.7, max_tokens=settings.llm_max_tokens_synthesis)
-        return response, agent_outputs
+        everyone = asyncio.gather(*(_run_one(role, agent) for role, agent in pairs))
+        everyone.add_done_callback(lambda _: events.put_nowait(None))
+        try:
+            while (event := await events.get()) is not None:
+                yield event
+        finally:
+            everyone.cancel()  # the user pressed stop; no effect once all have finished
 
     async def stream(
         self,
@@ -611,13 +636,12 @@ class Orchestrator:
         for msg in _trim_history(hist):
             messages.append({"role": msg["role"], "content": msg["content"]})
 
-        # Dynamic routing: select only relevant agents based on query content.
-        # No extra LLM call — pure keyword heuristic.
-        selected_roles = _select_agents(user_input)
+        roles = _plan_agents(user_input, meta_state)
+        yield {"_agents": sorted(roles)}
 
-        # Fast path: simple greeting/ack → no agents
-        if selected_roles is not None and len(selected_roles) == 0:
-            yield {"_status": "Formulating response…"}
+        # Fast path: ECHO answers directly, in a single call
+        if not roles:
+            yield {"_status": "Scrivo la risposta…"}
             messages.append({
                 "role": "user",
                 "content": _render_synthesis(user_input, context, ""),
@@ -628,18 +652,14 @@ class Orchestrator:
                 yield delta
             return
 
-        # Restrict agents to the selected subset (None = full routing)
-        if selected_roles is not None:
-            active_roles_label = ", ".join(r.capitalize() for r in sorted(selected_roles))
-            yield {"_status": f"Consulting {active_roles_label}…"}
-        else:
-            active_count = sum(1 for a in self._agents.values() if a.routing_weight > 0.01)
-            yield {"_status": f"Consulting {active_count} specialists…"}
-
-        agent_outputs = await self._run_agents_bounded(
-            user_input, workspace, meta_state, context,
-            role_filter=selected_roles,
-        )
+        names = ", ".join(_ROLE_LABELS[r] for r in sorted(roles))
+        yield {"_status": f"Ne parlo con {names}…"}
+        agent_outputs: dict[str, str] = {}
+        async with aclosing(self._run_agents_bounded(
+            user_input, workspace, meta_state, context, roles, agent_outputs
+        )) as events:
+            async for event in events:
+                yield event
 
         # Sort by routing weight (descending) — filter disabled agents and empty outputs
         sorted_outputs = sorted(
@@ -651,9 +671,7 @@ class Orchestrator:
             key=lambda kv: self._agents[AgentRole(kv[0])].routing_weight,
             reverse=True,
         )
-        active_voices = [role for role, _ in sorted_outputs]
-        voices_label = ", ".join(r.capitalize() for r in active_voices) if active_voices else "none"
-        yield {"_status": f"Synthesizing ({voices_label})…"}
+        yield {"_status": "Metto insieme la risposta…"}
 
         deliberations = "\n\n".join(
             f"[{role.upper()}]\n{text[:600]}" for role, text in sorted_outputs

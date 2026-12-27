@@ -13,9 +13,10 @@ import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
 
+from chromadb import Collection
 from sqlalchemy import Column, Float, Integer, String, Text, select
 
-from echo.core.db import Base, get_or_create_collection, get_session_factory
+from echo.core.db import Base, get_collection, get_session_factory
 from echo.core.llm_client import llm
 from echo.core.types import MemoryEntry, MemoryType
 from echo.memory.chunker import chunk_ids, chunk_text, memory_id_from_chunk_id
@@ -78,8 +79,9 @@ class SemanticMemoryStore:
     # Class-level flag: run backfill once per server process
     _backfill_done: bool = False
 
-    def __init__(self) -> None:
-        self._collection = get_or_create_collection(_COLLECTION_NAME)
+    @property
+    def _collection(self) -> Collection:
+        return get_collection(_COLLECTION_NAME)
 
     async def store(
         self, content: str, tags: list[str] | None = None, salience: float = 0.7
@@ -367,7 +369,7 @@ class SemanticMemoryStore:
                     ))
                     existing_contents.add(row.content)
         except Exception as _ie:  # noqa: BLE001
-            logger.debug("user_identity injection failed: %s", _ie)
+            logger.warning("user_identity injection failed: %s", _ie)
 
         # Safety fallback 2: SQLite rows still missing a vector (embedding keeps failing)
         # Include high-salience ones so identity facts are never silently lost.
@@ -404,7 +406,6 @@ class SemanticMemoryStore:
 
     async def get_all(self, limit: int = 200) -> list[MemoryEntry]:
         """Return all semantic memories from SQLite."""
-        from sqlalchemy import func
         factory = get_session_factory()
         async with factory() as session:
             stmt = select(SemanticRow).limit(limit)
@@ -617,7 +618,7 @@ class SemanticMemoryStore:
                     include=["distances"],
                 )
             except Exception as exc:
-                logger.debug(
+                logger.warning(
                     "_find_similar_pairs: query failed for %s: %s", row.id[:8], exc
                 )
                 continue
@@ -711,11 +712,11 @@ class SemanticMemoryStore:
         try:
             web_results.extend(await wikipedia_search(search_query, max_results=2))
         except Exception as exc:
-            logger.debug("Wikipedia search failed during conflict resolution: %s", exc)
+            logger.warning("Wikipedia search failed during conflict resolution: %s", exc)
         try:
             web_results.extend(await duckduckgo_search(search_query, max_results=2))
         except Exception as exc:
-            logger.debug("DuckDuckGo search failed during conflict resolution: %s", exc)
+            logger.warning("DuckDuckGo search failed during conflict resolution: %s", exc)
 
         sources = [
             {"title": r.title[:80], "url": r.url, "source": r.source}
@@ -963,7 +964,7 @@ class SemanticMemoryStore:
                         row_a.content, row_b.content
                     )
                 except Exception as exc:
-                    logger.debug(
+                    logger.warning(
                         "Contradiction check error (%s, %s): %s",
                         row_a.id[:8],
                         row_b.id[:8],

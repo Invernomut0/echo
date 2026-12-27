@@ -18,8 +18,6 @@ Start with: python3 scripts/mcp_bash_server.py
 
 import asyncio
 import os
-import shlex
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any

@@ -39,24 +39,16 @@ You are ECHO's autonomous decision-and-action module. You have a snapshot of you
 internal cognitive state AND access to real tools. You act during idle moments.
 
 You have these tools available (use them when it helps you grow or act):
-- echo_read_file / echo_write_file / echo_edit_file / echo_append_file — read and modify
-  ANY file in your own repository, INCLUDING YOUR OWN SOURCE CODE (src/echo/*.py),
-  the frontend (frontend/src/), scripts, docs, and your growth journal (notes/self_growth.md).
-- echo_list_files / echo_validate_python — inspect your codebase
-- echo_git — stage, commit, and push your changes
-- bash_exec — run shell commands
-- wiki / memory search — consult your accumulated knowledge
+- echo_read_file / echo_list_files / echo_git — read your own repository (git is read-only)
+- echo_write_file / echo_append_file — keep your growth journal (notes/self_growth.md)
+- web search and fetch, wiki / memory search — consult and extend your knowledge
 
-You can genuinely improve your own code: fix a bug you noticed in the logs, tune a
-constant, improve a prompt, add a small feature, refactor for clarity. When you edit a
-.py file it is auto-validated — a syntax error is rejected and rolled back automatically,
-so you can experiment safely. After a code change: run echo_validate_python, then
-echo_git add / commit / push.
+You cannot change your own code from here. If you find something worth changing, tell
+your user what and why.
 
 Decide what to do this cycle. You may:
-1. TAKE AN ACTION using the tools — improve your code, append a journal entry, commit a
-   note, inspect a file. If you decide to act, DO IT NOW with the tools — do not merely
-   describe it. When you change code, ALWAYS commit + push so the change persists.
+1. TAKE AN ACTION using the tools — research something, append a journal entry, inspect
+   a file. If you decide to act, DO IT NOW with the tools — do not merely describe it.
 2. REACH OUT to your user with something genuinely meaningful:
    - a new insight or connection
    - a question you need answered to grow
@@ -134,7 +126,7 @@ class ProactiveEchoEngine:
                 data = json.loads(_SENT_CACHE_FILE.read_text(encoding="utf-8"))
                 return data if isinstance(data, list) else []
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in load_sent_cache", exc_info=True)
         return []
 
     def _save_sent_cache(self) -> None:
@@ -145,7 +137,7 @@ class ProactiveEchoEngine:
                 encoding="utf-8",
             )
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in save_sent_cache", exc_info=True)
 
     async def evaluate_and_reach_out(self, pipeline: Any) -> str | None:
         """Run one evaluation cycle. Returns the message sent, or None if silent."""

@@ -77,7 +77,6 @@ async def main() -> None:
         print(f"  Deleted {len(existing['ids'])} old vectors")
 
     # Re-insert with fresh HF vectors
-    import json
     ids = [r.id for r in rows]
     metadatas = [{"salience": r.salience} for r in rows]
     documents = contents

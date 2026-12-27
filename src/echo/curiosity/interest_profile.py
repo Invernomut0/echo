@@ -216,7 +216,7 @@ class UserInterestProfile:
                 self._cache_zpd([], _ZPD_SKIP_TTL)
                 return []
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in generate_zpd_topics", exc_info=True)
 
         primaries = await self.primary_interests(5)
         if not primaries:
@@ -408,7 +408,7 @@ class UserInterestProfile:
                 return []
             topics = [str(t).strip() for t in topics if t and isinstance(t, str)][:5]
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Interest inference LLM failed: %s", exc)
+            logger.warning("Interest inference LLM failed: %s", exc)
             return []
 
         if not topics:

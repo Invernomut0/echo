@@ -6,9 +6,10 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from chromadb import Collection
 from sqlalchemy import Column, Float, String, Text, select
 
-from echo.core.db import Base, get_or_create_collection, get_session_factory
+from echo.core.db import Base, get_collection, get_session_factory
 from echo.core.llm_client import llm
 from echo.core.types import MemoryEntry, MemoryType
 from echo.memory.chunker import chunk_ids, chunk_text, memory_id_from_chunk_id
@@ -33,8 +34,9 @@ class AutobioRow(Base):
 class AutobiographicalMemoryStore:
     """Store key life-narrative events for the system's self-model."""
 
-    def __init__(self) -> None:
-        self._collection = get_or_create_collection(_COLLECTION_NAME)
+    @property
+    def _collection(self) -> Collection:
+        return get_collection(_COLLECTION_NAME)
 
     async def store(
         self,
@@ -89,6 +91,33 @@ class AutobiographicalMemoryStore:
             self_relevance=1.0,
             embedding_id=embedding_id,
         )
+
+    async def re_embed_missing(self) -> int:
+        """Embed the entries that have no vector yet. Returns how many succeeded."""
+        async with get_session_factory()() as session:
+            rows = (
+                await session.execute(select(AutobioRow).where(AutobioRow.embedding_id.is_(None)))
+            ).scalars().all()
+            for done, row in enumerate(rows):
+                chunks = chunk_text(row.content)
+                vectors = await llm.embed(chunks)
+                if not vectors:
+                    await session.commit()
+                    return done
+                ids_c = chunk_ids(row.id, len(chunks))
+                self._collection.upsert(
+                    ids=ids_c,
+                    embeddings=vectors,
+                    documents=chunks,
+                    metadatas=[
+                        {"memory_id": row.id, "chunk_index": i,
+                         "chapter": row.narrative_chapter, "salience": row.salience}
+                        for i in range(len(chunks))
+                    ],
+                )
+                row.embedding_id = ids_c[0]
+            await session.commit()
+        return len(rows)
 
     async def get_narrative(self, chapter: str | None = None) -> list[MemoryEntry]:
         factory = get_session_factory()

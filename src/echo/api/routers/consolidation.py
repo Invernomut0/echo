@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from fastapi import APIRouter, Query
 
 from echo.api.schemas import ConsolidationTriggerResponse
 from echo.core.pipeline import pipeline
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/consolidation", tags=["consolidation"])
 
@@ -78,7 +81,7 @@ async def review_echo_md():
         if pipeline._ready:
             _meta_state = pipeline.meta_state
     except Exception:  # noqa: BLE001
-        pass
+        logger.warning("Ignored a failure in review_echo_md", exc_info=True)
 
     last_report = pipeline.consolidation._last_report
     patterns = last_report.patterns_found if last_report else []

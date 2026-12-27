@@ -1,7 +1,7 @@
 """Git operations for ECHO self-modification.
 
-Thin subprocess wrapper — used only by SelfModificationEngine.
-All operations are relative to the ECHO repo root.
+Used only by SelfModificationEngine. Changes are made in a temporary worktree on their own
+branch and proposed as a pull request: nothing here writes to the current branch.
 """
 
 from __future__ import annotations
@@ -10,10 +10,19 @@ import asyncio
 import json
 import logging
 import os
+import re
+import shlex
+import shutil
 import stat
 import sys
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+
+import httpx
+
+from echo.core.subprocess_env import child_env
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +37,7 @@ async def _run(
     extra_env: dict[str, str] | None = None,
 ) -> tuple[int, str, str]:
     """Run a command and return (returncode, stdout, stderr)."""
-    env = os.environ.copy()
-    if extra_env:
-        env.update(extra_env)
+    env = child_env(extra_env)
     proc = await asyncio.create_subprocess_exec(
         *args,
         cwd=str(cwd),
@@ -39,90 +46,125 @@ async def _run(
         env=env,
     )
     stdout, stderr = await proc.communicate()
-    return proc.returncode, stdout.decode(errors="replace"), stderr.decode(errors="replace")
+    return proc.returncode or 0, stdout.decode(errors="replace"), stderr.decode(errors="replace")
 
 
-async def git_status() -> str:
-    """Return git status output."""
-    rc, out, err = await _run(["git", "status", "--short"])
+async def _git(args: list[str], cwd: Path) -> str:
+    """Run git and return stdout; raise RuntimeError with stderr on failure."""
+    rc, out, err = await _run(["git", *args], cwd=cwd)
+    if rc != 0:
+        raise RuntimeError(f"git {args[0]} failed: {(err or out).strip()[:500]}")
     return out.strip()
 
 
-async def git_diff(path: str | None = None) -> str:
-    """Return diff of unstaged changes (or specific path)."""
-    args = ["git", "diff"]
-    if path:
-        args.append(path)
-    rc, out, _ = await _run(args)
-    return out
+@asynccontextmanager
+async def isolated_worktree(branch: str) -> AsyncIterator[Path]:
+    """Check out *branch*, created from HEAD, in a temporary directory.
+
+    The running code and the user's uncommitted work are never touched. The branch is
+    deleted on exit if nothing was committed to it.
+    """
+    parent = Path(tempfile.mkdtemp(prefix="echo_selfmod_"))
+    path = parent / "repo"
+    base = await _git(["rev-parse", "HEAD"], REPO_ROOT)
+    try:
+        await _git(["worktree", "add", "-b", branch, str(path), "HEAD"], REPO_ROOT)
+        yield path
+    finally:
+        await _run(["git", "worktree", "remove", "--force", str(path)])
+        shutil.rmtree(parent, ignore_errors=True)
+        await _run(["git", "worktree", "prune"])
+        rc, tip, _ = await _run(["git", "rev-parse", "--verify", f"refs/heads/{branch}"])
+        if rc == 0 and tip.strip() == base:
+            await _run(["git", "branch", "-D", branch])
 
 
-async def git_add(paths: list[str]) -> bool:
-    """Stage specific files."""
-    rc, _, err = await _run(["git", "add", "--"] + paths)
-    if rc != 0:
-        logger.error("git add failed: %s", err)
-    return rc == 0
+async def run_tests(worktree: Path, timeout_s: float = 300.0) -> tuple[bool, str]:
+    """Run the unit suite against *worktree*. Returns (passed, tail of the output)."""
+    env = child_env()
+    # Precedes the editable install, which points at the live source tree.
+    env["PYTHONPATH"] = str(worktree / "src")
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "pytest", "tests/unit", "-q", "-x", "-p", "no:cacheprovider",
+        cwd=str(worktree),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        env=env,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return False, f"tests did not finish within {timeout_s:.0f}s"
+    return proc.returncode == 0, out.decode(errors="replace")[-1500:]
 
 
-async def git_reset(paths: list[str]) -> bool:
-    """Unstage specific files, leaving the working tree untouched."""
-    rc, _, err = await _run(["git", "reset", "HEAD", "--"] + paths)
-    if rc != 0:
-        logger.error("git reset failed: %s", err)
-    return rc == 0
+async def commit(worktree: Path, paths: list[str], message: str) -> None:
+    await _git(["add", "--", *paths], worktree)
+    await _git(["commit", "-m", message], worktree)
 
 
-async def git_commit(message: str) -> bool:
-    """Commit staged changes."""
-    rc, out, err = await _run(["git", "commit", "-m", message])
-    if rc != 0:
-        logger.error("git commit failed: %s", err)
-        return False
-    logger.info("git commit: %s", out.strip().splitlines()[0] if out else "done")
-    return True
+async def push_branch(branch: str) -> None:
+    """Push *branch* and nothing else.
 
-
-async def git_push() -> bool:
-    """Push to origin, authenticating with GITHUB_TOKEN when available.
-
-    The token is injected via a short-lived GIT_ASKPASS script so it never
-    appears in process arguments or logs.
+    The token is injected via a short-lived GIT_ASKPASS script so it never appears in
+    process arguments or logs.
     """
     from echo.core.config import settings  # lazy import to avoid circular deps
 
-    token = (settings.github_token or "").strip()
-    askpass_path: str | None = None
-    extra_env: dict[str, str] = {}
-
+    extra_env = {"GIT_TERMINAL_PROMPT": "0"}  # never hang waiting for input
+    askpass: Path | None = None
+    token = settings.github_token.strip()
     if token:
-        # Write a temporary executable script that echoes the token.
-        # Git calls GIT_ASKPASS to retrieve passwords non-interactively.
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False, prefix="echo_askpass_"
-        ) as f:
-            # Use single-quotes in the script; token must not contain single-quotes.
-            safe_token = token.replace("'", "'\"'\"'")
-            f.write(f"#!/bin/sh\necho '{safe_token}'\n")
-            askpass_path = f.name
-        os.chmod(askpass_path, stat.S_IRWXU)  # owner execute only
-        extra_env["GIT_ASKPASS"] = askpass_path
-        extra_env["GIT_TERMINAL_PROMPT"] = "0"  # never hang waiting for input
-
+        fd, name = tempfile.mkstemp(prefix="echo_askpass_", suffix=".sh")
+        askpass = Path(name)
+        with os.fdopen(fd, "w") as f:
+            f.write(
+                "#!/bin/sh\ncase \"$1\" in\n"
+                "Username*) echo x-access-token ;;\n"
+                f"*) echo {shlex.quote(token)} ;;\nesac\n"
+            )
+        askpass.chmod(stat.S_IRWXU)
+        extra_env["GIT_ASKPASS"] = str(askpass)
     try:
-        rc, out, err = await _run(["git", "push"], extra_env=extra_env or None)
+        ref = f"refs/heads/{branch}"
+        rc, out, err = await _run(["git", "push", "origin", f"{ref}:{ref}"], extra_env=extra_env)
     finally:
-        if askpass_path:
-            try:
-                os.unlink(askpass_path)
-            except OSError:
-                pass
-
+        if askpass:
+            askpass.unlink(missing_ok=True)
     if rc != 0:
-        logger.error("git push failed: %s", err)
-        return False
-    logger.info("git push: %s", (out or err).strip())
-    return True
+        raise RuntimeError(f"git push failed: {(err or out).strip()[:500]}")
+
+
+def parse_github_repo(remote: str) -> str | None:
+    """Return ``owner/name`` for a GitHub remote URL."""
+    m = re.search(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", remote.strip())
+    return f"{m[1]}/{m[2]}" if m else None
+
+
+async def open_pull_request(branch: str, title: str, body: str) -> str:
+    """Open a draft pull request for *branch* and return its URL."""
+    from echo.core.config import settings
+
+    repo = parse_github_repo(await _git(["remote", "get-url", "origin"], REPO_ROOT))
+    if not repo:
+        raise RuntimeError("origin is not a GitHub repository")
+    headers = {
+        "Authorization": f"Bearer {settings.github_token.strip()}",
+        "Accept": "application/vnd.github+json",
+    }
+    async with httpx.AsyncClient(
+        base_url="https://api.github.com", headers=headers, timeout=30.0
+    ) as client:
+        info = await client.get(f"/repos/{repo}")
+        info.raise_for_status()
+        r = await client.post(f"/repos/{repo}/pulls", json={
+            "title": title, "body": body, "head": branch,
+            "base": info.json()["default_branch"], "draft": True,
+        })
+        r.raise_for_status()
+        return str(r.json()["html_url"])
 
 
 async def validate_python(path: str) -> tuple[bool, str]:
@@ -160,7 +202,7 @@ async def validate_structured(path: str) -> tuple[bool, str]:
         if suffix == ".json":
             json.loads(text)
         elif suffix in {".yaml", ".yml"}:
-            import yaml
+            import yaml  # type: ignore[import-untyped]
 
             yaml.safe_load(text)
         else:

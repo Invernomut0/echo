@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from echo.api.schemas import ChatRequest, ChatResponse
-from echo.core.llm_client import llm
 from echo.core.pipeline import pipeline
 
 logger = logging.getLogger(__name__)
@@ -30,36 +32,44 @@ async def chat(body: ChatRequest) -> ChatResponse:
 
 
 @router.post("/interact")
-async def interact_stream(body: ChatRequest, request: Request) -> StreamingResponse:
+async def interact_stream(body: ChatRequest) -> StreamingResponse:
     """SSE streaming interaction."""
 
-    async def event_stream():
+    def event(kind: str, **data: Any) -> str:
+        return f"data: {json.dumps({'type': kind, **data})}\n\n"
+
+    async def event_stream() -> AsyncIterator[str]:
+        # aclosing: when the user presses stop the client disconnects, and the turn must
+        # end right then instead of holding the pipeline until garbage collection.
         try:
-            async for item in pipeline.stream_interact(body.message, body.history):
-                if isinstance(item, dict) and "_status" in item:
-                    payload = json.dumps({"type": "status", "message": item["_status"]})
-                else:
-                    payload = json.dumps({"type": "delta", "content": item})
-                yield f"data: {payload}\n\n"
-
-            # Normal completion — send done event.
-            # Use model_dump(mode='json') so datetime fields are ISO strings,
-            # not bare Python datetime objects (which json.dumps cannot handle).
-            ms = pipeline.meta_state.model_dump(mode="json")
-            mem_sources = getattr(pipeline, "_last_memory_sources", {"episodic": 0, "semantic": 0})
-            trace = getattr(pipeline, "_last_pipeline_trace", {})
-            tools_used = list(getattr(llm, "_last_tools_used", []))
-            yield f"data: {json.dumps({'type': 'done', 'meta_state': ms, 'memory_sources': mem_sources, 'pipeline_trace': trace, 'tools_used': tools_used})}\n\n"
-
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Streaming error: %s", exc, exc_info=True)
-            yield f"data: {json.dumps({'type': 'error', 'content': str(exc)})}\n\n"
-            # Always send done to unblock the client even on error
-            try:
-                ms = pipeline.meta_state.model_dump(mode="json")
-                yield f"data: {json.dumps({'type': 'done', 'meta_state': ms})}\n\n"
-            except Exception:  # noqa: BLE001
-                yield f"data: {json.dumps({'type': 'done', 'meta_state': {}})}\n\n"
+            async with aclosing(pipeline.stream_interact(body.message, body.history)) as items:
+                async for item in items:
+                    if isinstance(item, str):
+                        yield event("delta", content=item)
+                    elif "_status" in item:
+                        yield event("status", message=item["_status"])
+                    elif "_step" in item:
+                        yield event("step", step=item["_step"])
+                    elif "_thinking" in item:
+                        yield event("thinking", **item["_thinking"])
+        except Exception as exc:  # noqa: BLE001 — reported to the user in the chat
+            logger.exception("Interaction failed")
+            yield event("error", content=str(exc) or type(exc).__name__)
+            return
+        turn = pipeline.last_turn
+        if turn is None:
+            return
+        yield event(
+            "done",
+            interaction_id=turn.id,
+            # mode="json": json.dumps cannot handle datetimes
+            meta_state=pipeline.meta_state.model_dump(mode="json"),
+            memory_sources=turn.memory_sources,
+            pipeline_trace=turn.trace,
+            tools_used=turn.metrics.tools,
+            agents=turn.metrics.agents,
+            total_ms=turn.metrics.total_ms,
+        )
 
     return StreamingResponse(
         event_stream(),
@@ -79,4 +89,4 @@ async def get_pipeline_trace() -> dict:
     and post-interact data (drive scores, prediction error) once async processing completes.
     The ``post_interact_complete`` field indicates if post-processing has finished.
     """
-    return getattr(pipeline, "_last_pipeline_trace", {})
+    return pipeline.last_turn.trace if pipeline.last_turn else {}

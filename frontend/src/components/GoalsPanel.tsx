@@ -14,15 +14,15 @@ import {
 // ── Colour helpers ─────────────────────────────────────────────────────────────
 
 const STATUS_COLOR: Record<string, string> = {
-  active: '#06b6d4',
-  achieved: '#10b981',
-  abandoned: '#475569',
+  active: '#338ced',
+  achieved: '#00a888',
+  abandoned: '#8c8c97',
 }
 
 const ACTION_COLOR: Record<string, string> = {
-  done: '#10b981',
-  failed: '#ef4444',
-  pending: '#f59e0b',
+  done: '#00a888',
+  failed: '#eb6263',
+  pending: '#d28e05',
 }
 
 const MAX_GOAL_ITERATIONS = 10 // must match backend MAX_GOAL_ITERATIONS
@@ -38,22 +38,22 @@ function completionBar(goal: Goal) {
     const done = goal.actions.filter(a => a.status === 'done').length
     pct = Math.min(100, Math.round((done / MAX_GOAL_ITERATIONS) * 100))
   }
-  const color = pct === 100 ? '#10b981' : pct >= 50 ? '#06b6d4' : '#f59e0b'
+  const color = pct === 100 ? '#00a888' : pct >= 50 ? '#338ced' : '#d28e05'
   const priorityPct = Math.round(goal.priority * 100)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '11px', color: '#94a3b8' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '11px', color: '#a9a9b4' }}>
       {/* Completion bar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <span style={{ minWidth: '70px' }}>Completion</span>
-        <div style={{ flex: 1, background: '#1e293b', borderRadius: '4px', height: '6px', minWidth: '80px' }}>
+        <span style={{ minWidth: '70px' }}>Avanzamento</span>
+        <div style={{ flex: 1, background: '#2e2e36', borderRadius: '4px', height: '6px', minWidth: '80px' }}>
           <div style={{ width: `${pct}%`, height: '100%', borderRadius: '4px', background: color, transition: 'width .4s' }} />
         </div>
         <span style={{ color, fontWeight: 600, minWidth: '32px', textAlign: 'right' }}>{pct}%</span>
       </div>
       {/* Priority as number only */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#475569' }}>
-        <span style={{ minWidth: '70px' }}>Priority</span>
-        <span style={{ fontWeight: 600, color: priorityPct >= 70 ? '#f97316' : priorityPct >= 40 ? '#94a3b8' : '#475569' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#8c8c97' }}>
+        <span style={{ minWidth: '70px' }}>Priorità</span>
+        <span style={{ fontWeight: 600, color: priorityPct >= 70 ? '#e76624' : priorityPct >= 40 ? '#a9a9b4' : '#8c8c97' }}>
           {priorityPct}%
         </span>
       </div>
@@ -73,45 +73,45 @@ function ActionTimeline({
   onMarkDone: (goalId: string, actionId: string) => Promise<void>
 }) {
   const [busy, setBusy] = useState<string | null>(null)
-  if (!actions.length) return <div style={{ color: '#475569', fontSize: '12px', padding: '8px 0' }}>No actions logged yet.</div>
+  if (!actions.length) return <div style={{ color: '#8c8c97', fontSize: '12px', padding: '8px 0' }}>Ancora nessuna azione.</div>
   return (
-    <div style={{ borderLeft: '2px solid #1e293b', paddingLeft: '12px', marginTop: '8px' }}>
+    <div style={{ borderLeft: '2px solid #2e2e36', paddingLeft: '12px', marginTop: '8px' }}>
       {actions.map((a) => (
         <div key={a.id} style={{ marginBottom: '10px', position: 'relative' }}>
           <div style={{
             position: 'absolute', left: '-17px', top: '4px',
             width: '10px', height: '10px', borderRadius: '50%',
-            background: ACTION_COLOR[a.status] ?? '#94a3b8',
-            border: '2px solid #0f172a',
+            background: ACTION_COLOR[a.status] ?? '#a9a9b4',
+            border: '2px solid #1a1a1e',
           }} />
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '2px' }}>
             <span style={{
-              fontSize: '10px', fontWeight: 700, color: '#475569',
-              background: '#1e293b', borderRadius: '4px', padding: '1px 5px',
+              fontSize: '11px', fontWeight: 700, color: '#8c8c97',
+              background: '#2e2e36', borderRadius: '4px', padding: '1px 5px',
             }}>#{a.step}</span>
             <span style={{
-              fontSize: '10px', fontWeight: 600,
-              color: ACTION_COLOR[a.status] ?? '#94a3b8',
+              fontSize: '11px', fontWeight: 600,
+              color: ACTION_COLOR[a.status] ?? '#a9a9b4',
               textTransform: 'uppercase', letterSpacing: '.04em',
             }}>{a.status}</span>
-            <span style={{ fontSize: '10px', color: '#475569', marginLeft: 'auto' }}>
-              {new Date(a.created_at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
+            <span style={{ fontSize: '11px', color: '#8c8c97', marginLeft: 'auto' }}>
+              {new Date(a.created_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
             </span>
             {a.status === 'pending' && (
               <button
                 disabled={busy === a.id}
                 onClick={async () => { setBusy(a.id); await onMarkDone(goalId, a.id); setBusy(null) }}
-                title="Mark as done"
+                title="Segna come fatta"
                 style={{
                   fontSize: '11px', padding: '1px 8px', borderRadius: '4px', cursor: 'pointer',
-                  background: '#052e16', color: '#10b981', border: '1px solid #10b981',
+                  background: '#052e16', color: '#00a888', border: '1px solid #00a888',
                   marginLeft: '4px',
                 }}
-              >✓ Done</button>
+              >Fatta</button>
             )}
           </div>
-          <div style={{ fontSize: '12px', color: '#cbd5e1' }}>{a.description}</div>
-          {a.result && <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px', fontStyle: 'italic' }}>{a.result}</div>}
+          <div style={{ fontSize: '12px', color: '#ececf1' }}>{a.description}</div>
+          {a.result && <div style={{ fontSize: '11px', color: '#a9a9b4', marginTop: '2px', fontStyle: 'italic' }}>{a.result}</div>}
         </div>
       ))}
     </div>
@@ -139,12 +139,12 @@ function GoalCard({
   const [actionResult, setActionResult] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const statusColor = STATUS_COLOR[goal.status] ?? '#94a3b8'
+  const statusColor = STATUS_COLOR[goal.status] ?? '#a9a9b4'
   const isActive = goal.status === 'active'
 
   return (
     <div style={{
-      background: '#0f172a',
+      background: '#1a1a1e',
       border: `1px solid ${statusColor}33`,
       borderLeft: `3px solid ${statusColor}`,
       borderRadius: '8px',
@@ -156,26 +156,26 @@ function GoalCard({
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <span style={{
-              fontSize: '10px', fontWeight: 700, color: statusColor,
+              fontSize: '11px', fontWeight: 700, color: statusColor,
               textTransform: 'uppercase', letterSpacing: '.06em',
               background: `${statusColor}22`, borderRadius: '4px', padding: '1px 6px',
             }}>{goal.status}</span>
             {goal.tags.map(t => (
               <span key={t} style={{
-                fontSize: '10px', color: '#64748b',
-                background: '#1e293b', borderRadius: '4px', padding: '1px 5px',
+                fontSize: '11px', color: '#8c8c97',
+                background: '#2e2e36', borderRadius: '4px', padding: '1px 5px',
               }}>#{t}</span>
             ))}
           </div>
-          <div style={{ fontSize: '14px', fontWeight: 600, color: '#f1f5f9', marginBottom: '4px' }}>{goal.title}</div>
-          {goal.description && <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '8px' }}>{goal.description}</div>}
+          <div style={{ fontSize: '14px', fontWeight: 600, color: '#ececf1', marginBottom: '4px' }}>{goal.title}</div>
+          {goal.description && <div style={{ fontSize: '12px', color: '#a9a9b4', marginBottom: '8px' }}>{goal.description}</div>}
           {completionBar(goal)}
         </div>
         {/* Expand toggle */}
         <button
           onClick={() => setExpanded(e => !e)}
-          style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', padding: '4px', fontSize: '14px' }}
-          title={expanded ? 'Collapse' : 'Expand actions'}
+          style={{ background: 'none', border: 'none', color: '#8c8c97', cursor: 'pointer', padding: '4px', fontSize: '14px' }}
+          title={expanded ? 'Chiudi' : 'Mostra le azioni'}
         >
           {expanded ? '▲' : '▼'} {goal.actions.length}
         </button>
@@ -189,16 +189,16 @@ function GoalCard({
             onClick={async () => { setBusy(true); await onUpdate(goal.id, { status: 'abandoned' }); setBusy(false) }}
             style={{
               fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-              background: '#1e293b', color: '#94a3b8', border: '1px solid #334155',
+              background: '#2e2e36', color: '#a9a9b4', border: '1px solid #3a3a44',
             }}
-          >✕ Abandon</button>
+          >Abbandona</button>
           <button
             onClick={() => setAddingAction(a => !a)}
             style={{
               fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-              background: '#0c1a2e', color: '#06b6d4', border: '1px solid #06b6d4',
+              background: '#1a1a1e', color: '#338ced', border: '1px solid #338ced',
             }}
-          >+ Log action</button>
+          >Aggiungi azione</button>
         </div>
       )}
 
@@ -208,19 +208,19 @@ function GoalCard({
           <input
             value={actionDesc}
             onChange={e => setActionDesc(e.target.value)}
-            placeholder="Action description…"
+            placeholder="Che cosa va fatto…"
             style={{
-              background: '#1e293b', border: '1px solid #334155', borderRadius: '5px',
-              color: '#f1f5f9', padding: '5px 8px', fontSize: '12px',
+              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
+              color: '#ececf1', padding: '5px 8px', fontSize: '12px',
             }}
           />
           <input
             value={actionResult}
             onChange={e => setActionResult(e.target.value)}
-            placeholder="Result / notes (optional)…"
+            placeholder="Risultato o note (facoltativo)…"
             style={{
-              background: '#1e293b', border: '1px solid #334155', borderRadius: '5px',
-              color: '#f1f5f9', padding: '5px 8px', fontSize: '12px',
+              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
+              color: '#ececf1', padding: '5px 8px', fontSize: '12px',
             }}
           />
           <div style={{ display: 'flex', gap: '6px' }}>
@@ -236,16 +236,16 @@ function GoalCard({
               }}
               style={{
                 fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: '#06b6d422', color: '#06b6d4', border: '1px solid #06b6d4',
+                background: '#06b6d422', color: '#338ced', border: '1px solid #338ced',
               }}
-            >Save</button>
+            >Salva</button>
             <button
               onClick={() => setAddingAction(false)}
               style={{
                 fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: '#1e293b', color: '#64748b', border: '1px solid #334155',
+                background: '#2e2e36', color: '#8c8c97', border: '1px solid #3a3a44',
               }}
-            >Cancel</button>
+            >Annulla</button>
           </div>
         </div>
       )}
@@ -258,12 +258,12 @@ function GoalCard({
       )}
 
       {/* Footer */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '10px', color: '#334155' }}>
-        <span>Created {new Date(goal.created_at).toLocaleDateString()}</span>
-        {goal.achieved_at && <span>Achieved {new Date(goal.achieved_at).toLocaleDateString()}</span>}
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '11px', color: '#8c8c97' }}>
+        <span>Creato {new Date(goal.created_at).toLocaleDateString('it-IT')}</span>
+        {goal.achieved_at && <span>Raggiunto {new Date(goal.achieved_at).toLocaleDateString('it-IT')}</span>}
         <button
-          onClick={async () => { if (window.confirm('Delete this goal?')) await onDelete(goal.id) }}
-          style={{ background: 'none', border: 'none', color: '#334155', cursor: 'pointer', padding: 0, fontSize: '11px' }}
+          onClick={async () => { if (window.confirm('Eliminare questo obiettivo?')) await onDelete(goal.id) }}
+          style={{ background: 'none', border: 'none', color: '#8c8c97', cursor: 'pointer', padding: 0, fontSize: '11px' }}
         >🗑</button>
       </div>
     </div>
@@ -280,38 +280,38 @@ function NewGoalForm({ onSave, onCancel }: { onSave: (d: { title: string; descri
 
   return (
     <div style={{
-      background: '#0f172a', border: '1px solid #06b6d444', borderRadius: '8px',
+      background: '#1a1a1e', border: '1px solid #06b6d444', borderRadius: '8px',
       padding: '14px', marginBottom: '12px',
     }}>
-      <div style={{ fontSize: '12px', fontWeight: 700, color: '#06b6d4', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '.06em' }}>New Goal</div>
+      <div style={{ fontSize: '12px', fontWeight: 700, color: '#338ced', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '.06em' }}>Nuovo obiettivo</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <input
           value={title}
           onChange={e => setTitle(e.target.value)}
-          placeholder="Goal title…"
+          placeholder="Titolo…"
           style={{
-            background: '#1e293b', border: '1px solid #334155', borderRadius: '5px',
-            color: '#f1f5f9', padding: '6px 10px', fontSize: '13px',
+            background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
+            color: '#ececf1', padding: '6px 10px', fontSize: '13px',
           }}
         />
         <textarea
           value={description}
           onChange={e => setDescription(e.target.value)}
-          placeholder="Description (optional)…"
+          placeholder="Descrizione (facoltativa)…"
           rows={2}
           style={{
-            background: '#1e293b', border: '1px solid #334155', borderRadius: '5px',
-            color: '#f1f5f9', padding: '6px 10px', fontSize: '12px', resize: 'vertical',
+            background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '5px',
+            color: '#ececf1', padding: '6px 10px', fontSize: '12px', resize: 'vertical',
           }}
         />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: '#94a3b8' }}>
-          <span>Priority</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: '#a9a9b4' }}>
+          <span>Priorità</span>
           <input
             type="range" min={0} max={1} step={0.05} value={priority}
             onChange={e => setPriority(Number(e.target.value))}
             style={{ flex: 1 }}
           />
-          <span style={{ color: '#06b6d4', fontWeight: 600, minWidth: '32px' }}>{Math.round(priority * 100)}%</span>
+          <span style={{ color: '#338ced', fontWeight: 600, minWidth: '32px' }}>{Math.round(priority * 100)}%</span>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
@@ -323,17 +323,17 @@ function NewGoalForm({ onSave, onCancel }: { onSave: (d: { title: string; descri
             }}
             style={{
               fontSize: '12px', padding: '5px 14px', borderRadius: '5px', cursor: 'pointer',
-              background: '#06b6d422', color: '#06b6d4', border: '1px solid #06b6d4',
+              background: '#06b6d422', color: '#338ced', border: '1px solid #338ced',
               opacity: !title.trim() || busy ? 0.5 : 1,
             }}
-          >Create</button>
+          >Crea</button>
           <button
             onClick={onCancel}
             style={{
               fontSize: '12px', padding: '5px 14px', borderRadius: '5px', cursor: 'pointer',
-              background: '#1e293b', color: '#64748b', border: '1px solid #334155',
+              background: '#2e2e36', color: '#8c8c97', border: '1px solid #3a3a44',
             }}
-          >Cancel</button>
+          >Annulla</button>
         </div>
       </div>
     </div>
@@ -408,39 +408,39 @@ export default function GoalsPanel({ active }: { active: boolean }) {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
         <div>
-          <div style={{ fontSize: '16px', fontWeight: 700, color: '#f1f5f9' }}>Goals</div>
-          <div style={{ fontSize: '11px', color: '#475569' }}>Autonomous objectives — reviewed each curiosity cycle</div>
+          <div style={{ fontSize: '16px', fontWeight: 700, color: '#ececf1' }}>Obiettivi attivi</div>
+          <div style={{ fontSize: '11px', color: '#8c8c97' }}>ECHO li rivede a ogni ciclo di curiosità</div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span style={{
-            fontSize: '12px', fontWeight: 700, color: '#06b6d4',
+            fontSize: '12px', fontWeight: 700, color: '#338ced',
             background: '#06b6d422', borderRadius: '6px', padding: '3px 10px',
             border: '1px solid #06b6d444',
           }}>
-            {activeGoals.length}/{maxActive} active
+            {activeGoals.length}/{maxActive} attivi
           </span>
           <button
             onClick={refresh}
             disabled={loading}
             style={{
-              background: '#1e293b', border: '1px solid #334155', borderRadius: '6px',
-              color: '#64748b', cursor: 'pointer', padding: '4px 10px', fontSize: '12px',
+              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '6px',
+              color: '#8c8c97', cursor: 'pointer', padding: '4px 10px', fontSize: '12px',
             }}
-          >{loading ? '⟳' : '↺'} Refresh</button>
+          >Aggiorna</button>
           {activeGoals.length < maxActive && (
             <button
               onClick={() => setShowNewForm(f => !f)}
               style={{
-                background: '#06b6d422', border: '1px solid #06b6d4', borderRadius: '6px',
-                color: '#06b6d4', cursor: 'pointer', padding: '4px 12px', fontSize: '12px', fontWeight: 600,
+                background: '#06b6d422', border: '1px solid #338ced', borderRadius: '6px',
+                color: '#338ced', cursor: 'pointer', padding: '4px 12px', fontSize: '12px', fontWeight: 600,
               }}
-            >+ New Goal</button>
+            >Nuovo obiettivo</button>
           )}
         </div>
       </div>
 
       {error && (
-        <div style={{ background: '#450a0a', border: '1px solid #ef4444', borderRadius: '6px', padding: '10px', color: '#ef4444', marginBottom: '12px', fontSize: '12px' }}>
+        <div style={{ background: '#450a0a', border: '1px solid #eb6263', borderRadius: '6px', padding: '10px', color: '#eb6263', marginBottom: '12px', fontSize: '12px' }}>
           {error}
         </div>
       )}
@@ -455,11 +455,11 @@ export default function GoalsPanel({ active }: { active: boolean }) {
       {/* Active goals */}
       {activeGoals.length === 0 && !loading ? (
         <div style={{
-          textAlign: 'center', color: '#334155', padding: '40px 20px',
-          border: '1px dashed #1e293b', borderRadius: '8px', marginBottom: '16px',
+          textAlign: 'center', color: '#8c8c97', padding: '40px 20px',
+          border: '1px dashed #2e2e36', borderRadius: '8px', marginBottom: '16px',
         }}>
           <div style={{ fontSize: '32px', marginBottom: '8px' }}>◎</div>
-          <div style={{ fontSize: '13px' }}>No active goals. Click <strong style={{ color: '#06b6d4' }}>+ New Goal</strong> to add one,<br />or wait for the curiosity cycle to generate goals automatically.</div>
+          <div style={{ fontSize: '13px' }}>Nessun obiettivo attivo. Usa <strong style={{ color: '#338ced' }}>Nuovo obiettivo</strong> per aggiungerne uno,<br />oppure aspetta: ECHO ne propone da solo.</div>
         </div>
       ) : (
         activeGoals.map(g => (
@@ -481,7 +481,7 @@ export default function GoalsPanel({ active }: { active: boolean }) {
             onClick={() => setShowHistory(h => !h)}
             style={{
               background: 'none', border: 'none', cursor: 'pointer',
-              color: '#475569', fontSize: '12px', fontWeight: 600,
+              color: '#8c8c97', fontSize: '12px', fontWeight: 600,
               textTransform: 'uppercase', letterSpacing: '.06em', padding: '0 0 8px',
               display: 'flex', alignItems: 'center', gap: '6px',
             }}

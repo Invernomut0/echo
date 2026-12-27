@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
 
 import chromadb
 from chromadb.config import Settings as ChromaSettings
@@ -59,11 +58,34 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
-async def get_session() -> AsyncSession:  # noqa: D401
-    """FastAPI dependency — yields an async DB session."""
-    factory = get_session_factory()
-    async with factory() as session:
-        yield session  # type: ignore[misc]
+# Schema changes to existing tables, oldest first. ``create_all`` only creates missing
+# tables, so a new column on an old table needs an entry here. Never edit or reorder
+# entries that were released: PRAGMA user_version counts how many a database has seen.
+_MIGRATIONS: list[tuple[str, str, str]] = [
+    # (table, column, definition)
+    ("episodic_memories", "is_dormant", "INTEGER NOT NULL DEFAULT 0"),
+    ("episodic_memories", "has_vector", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+
+async def migrate(engine: AsyncEngine) -> int:
+    """Bring an existing database up to date. Returns the number of columns added.
+
+    All or nothing: a failure rolls back and stops the startup, instead of leaving ECHO
+    running on a schema its code does not expect.
+    """
+    added = 0
+    async with engine.begin() as conn:
+        version = (await conn.execute(text("PRAGMA user_version"))).scalar_one()
+        for table, column, definition in _MIGRATIONS[version:]:
+            info = (await conn.execute(text(f"PRAGMA table_info({table})"))).all()
+            if column not in {row[1] for row in info}:  # new databases already have it
+                await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+                added += 1
+        await conn.execute(text(f"PRAGMA user_version = {max(version, len(_MIGRATIONS))}"))
+    if added:
+        logger.info("Database migrated: %d column(s) added", added)
+    return added
 
 
 async def init_db() -> None:
@@ -78,6 +100,8 @@ async def init_db() -> None:
     import echo.self_model.meta_state  # noqa: F401
     import echo.memory.goals  # noqa: F401
     import echo.cron.models  # noqa: F401
+    import echo.core.turn_metrics  # noqa: F401
+    import echo.calibration.store  # noqa: F401
     import echo.initiative.engine  # noqa: F401  — creates initiative_log table
 
     engine = _get_engine()
@@ -87,16 +111,7 @@ async def init_db() -> None:
     async with engine.connect() as conn:
         await conn.execute(text("PRAGMA journal_mode=WAL"))
         await conn.execute(text("PRAGMA synchronous=NORMAL"))
-    # ── Schema migrations (SQLite doesn't support IF NOT EXISTS on ADD COLUMN) ──
-    async with engine.begin() as conn:
-        for stmt in (
-            "ALTER TABLE episodic_memories ADD COLUMN is_dormant INTEGER NOT NULL DEFAULT 0",
-            "ALTER TABLE episodic_memories ADD COLUMN has_vector INTEGER NOT NULL DEFAULT 0",
-        ):
-            try:
-                await conn.execute(text(stmt))
-            except Exception:
-                pass  # Column already exists — safe to ignore
+    await migrate(engine)
     logger.info("SQLite initialized at %s", settings.sqlite_path)
 
 
@@ -120,16 +135,30 @@ def get_chroma_client() -> chromadb.ClientAPI:
     return _chroma_client
 
 
-def get_or_create_collection(
-    name: str,
-    metadata: dict[str, Any] | None = None,
-) -> chromadb.Collection:
-    """Return (or create) a named ChromaDB collection."""
+_collections: dict[str, chromadb.Collection] = {}
+
+
+def get_collection(name: str) -> chromadb.Collection:
+    """Return (or create) a named ChromaDB collection.
+
+    Stores must call this on each use rather than keep the handle: re-indexing replaces
+    the collection, and a handle to the old one fails.
+    """
+    if name not in _collections:
+        _collections[name] = get_chroma_client().get_or_create_collection(
+            name=name, metadata={"hnsw:space": "cosine"}
+        )
+    return _collections[name]
+
+
+def drop_collections(*names: str) -> None:
+    """Delete collections. Emptying one is not enough: it keeps its vector dimension."""
     client = get_chroma_client()
-    return client.get_or_create_collection(
-        name=name,
-        metadata=metadata or {"hnsw:space": "cosine"},
-    )
+    existing = {getattr(c, "name", c) for c in client.list_collections()}
+    for name in names:
+        _collections.pop(name, None)
+        if name in existing:
+            client.delete_collection(name)
 
 
 # ---------------------------------------------------------------------------

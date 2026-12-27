@@ -16,11 +16,10 @@ Integration:
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -250,7 +249,7 @@ class GrowthTracker:
                 pipeline.meta_tracker.update_drives({"curiosity": 0.2, "stability": -0.1})
                 actions_taken.append("Boosted curiosity +0.2, reduced stability -0.1")
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in trigger_shake_up", exc_info=True)
 
         # 2. Create self-improvement goal
         try:
@@ -286,7 +285,7 @@ class GrowthTracker:
                 salience=0.8,
             )
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in trigger_shake_up", exc_info=True)
 
         logger.info(
             "GROWTH SHAKE-UP triggered (stagnant for %d interactions): %s",
@@ -359,7 +358,7 @@ class GrowthTracker:
                 salience=0.65,
             )
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in generate_report", exc_info=True)
 
         logger.info("Growth report generated: %s (score=%.4f)", growth_dir, metrics.growth_score)
         return {"report": report_text, "metrics": metrics.to_dict()}

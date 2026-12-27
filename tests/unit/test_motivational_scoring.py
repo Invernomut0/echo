@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
 
-from echo.core.types import DriveScores, MetaState
+from echo.core.types import DriveScores
 from echo.motivation.drives import (
     DRIVE_NAMES,
     adjust_drives_from_interaction,

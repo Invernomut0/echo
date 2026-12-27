@@ -168,54 +168,33 @@ When a name is found, it is stored as a semantic memory with tag `"user_name"`.
 
 ## Prediction Error
 
-Computed as the Jaccard complement between expected and actual response token sets:
-
-```python
-def _prediction_error(predicted: str, actual: str) -> float:
-    a = set(predicted.lower().split())
-    b = set(actual.lower().split())
-    if not a and not b:
-        return 0.0
-    jaccard = len(a & b) / len(a | b)
-    return 1.0 - jaccard
-```
-
-A high prediction error means ECHO responded in an unexpected way — this increases the plasticity learning rate for that interaction.
+Every `SELF_PREDICTION_INTERVAL` messages ECHO forecasts its own answer. The forecast runs
+alongside the real answer and is kept out of the prompt. The error is the distance in meaning
+between the two, `1 - cosine similarity` of their embeddings. It is `null` when no embedding
+backend answers, and plasticity then behaves as if nothing surprising happened.
 
 ---
 
 ## Pipeline Trace
 
-After each interaction, `pipeline._last_pipeline_trace` is a dict exposing:
-- `pre_interact`: workspace items loaded, learning priors, personalization hint
-- `post_interact`: drive scores, prediction error, agent weight deltas (added once `_post_interact` completes)
-- `post_interact_complete`: bool — whether async post-processing finished
-
-Available via `GET /api/pipeline/trace` and included in each SSE `done` event payload.
+Available via `GET /api/pipeline/trace` and in each SSE `done` event. It holds the memories and
+workspace items used, the learning priors, the drives before and after, `step_times`, and
+`failed_steps`: the names of the learning steps that raised. One failing step does not stop the
+others (`core/post_interaction.py`). `post_interact_complete` says whether learning has finished.
 
 ---
 
 ## LLM Client
 
-```python
-# src/echo/core/llm_client.py
-```
+`core/llm_client.py` holds one tool loop shared by every provider; `core/llm_providers.py` holds
+the three protocols: OpenAI-compatible, GitHub Copilot and Anthropic. Main methods:
 
-The `LLMClient` wraps the OpenAI-compatible API with support for two backends:
+- `chat(messages)`: one completion, used by background work and scoring
+- `stream_chat_with_tools(messages)`: text deltas and `{"_status": …}` dicts, used for answers
+- `probe()`: the real request behind `GET /health/llm`
 
-| Provider | When used | Config key |
-|----------|-----------|-----------|
-| LM Studio | Default | `llm_provider=lm_studio` (port 1234) |
-| GitHub Copilot (gpt-4o) | Fallback / explicit | `llm_provider=copilot` |
-
-Key methods:
-- `chat(messages, stream=False)` — single completion
-- `stream_chat(messages)` → async generator of deltas
-- `embed(text)` — produce embedding vector (used by memory stores)
-
-The embedding model is separate from the completion model. ECHO uses `nomic-embed-text-v1.5` (384-dim) via LM Studio, with a HuggingFace fallback (`paraphrase-multilingual-mpnet-base-v2`, 768-dim).
-
-> **Known issue**: If the embedding model was changed after initial data was stored, ChromaDB may have a dimension mismatch (384 vs 768). This is handled gracefully with a `try/except` that skips vector storage and logs a warning.
+`core/embeddings.py` produces the vectors. The backend that built the store is written to
+`data/chroma/embedding_backend.json` and never mixed with another one.
 
 ---
 

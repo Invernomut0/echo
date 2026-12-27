@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from echo.core.types import ConsolidationReport, InteractionRecord, MetaState
+from echo.core.types import ConsolidationReport, MetaState
 
 
 # ---------------------------------------------------------------------------
@@ -166,9 +166,22 @@ class ChunksResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class HealthResponse(BaseModel):
+    """Process liveness only — says nothing about the LLM provider."""
+
     status: str
-    lm_studio_available: bool
-    version: str = "0.4.11"
+    version: str
+
+
+class LLMHealthResponse(BaseModel):
+    """Outcome of a real one-shot generation against the configured provider."""
+
+    available: bool
+    provider: str
+    model: str
+    latency_ms: int
+    error: str | None = None
+    # Whether memories can be searched by meaning: backend, available, configured
+    embeddings: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

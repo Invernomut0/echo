@@ -434,7 +434,7 @@ Respond with ONLY valid JSON:
                 logger.info("Meta-insight generated: %s (conf=%.2f)", insight_text[:80], confidence)
 
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Meta-insight generation failed: %s", exc)
+            logger.warning("Meta-insight generation failed: %s", exc)
 
     # ------------------------------------------------------------------
     # Persistence

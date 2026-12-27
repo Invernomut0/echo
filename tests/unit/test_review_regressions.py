@@ -324,16 +324,3 @@ def test_redact_removes_bot_token(monkeypatch):
     redacted = _redact(message)
     assert "AAF-realtoken" not in redacted
     assert "<TOKEN>" in redacted
-
-
-# ---------------------------------------------------------------------------
-# Pipeline — attribute used by the non-streaming path
-# ---------------------------------------------------------------------------
-
-
-def test_pipeline_memory_sources_initialised_in_constructor():
-    """_run_pipeline (Telegram path) wrote to this before it existed."""
-    from echo.core.pipeline import CognitivePipeline
-
-    p = CognitivePipeline()
-    assert set(p._last_memory_sources) >= {"episodic", "semantic", "wiki"}

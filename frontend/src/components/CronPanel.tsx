@@ -17,19 +17,19 @@ import {
 // ── Colours ────────────────────────────────────────────────────────────────
 
 const TASK_TYPE_COLOR: Record<string, string> = {
-  reflection:           '#a78bfa',
-  consolidation_light:  '#06b6d4',
-  consolidation_deep:   '#3b82f6',
-  curiosity_cycle:      '#10b981',
-  llm_task:             '#f59e0b',
-  memory_store:         '#ec4899',
-  goal_reflect:         '#f97316',
+  reflection:           '#9887ef',
+  consolidation_light:  '#338ced',
+  consolidation_deep:   '#338ced',
+  curiosity_cycle:      '#00a888',
+  llm_task:             '#d28e05',
+  memory_store:         '#e24d8b',
+  goal_reflect:         '#e76624',
 }
 
 const RUN_STATUS_COLOR: Record<string, string> = {
-  running: '#f59e0b',
-  success: '#10b981',
-  error:   '#ef4444',
+  running: '#d28e05',
+  success: '#00a888',
+  error:   '#eb6263',
 }
 
 const RUN_STATUS_ICON: Record<string, string> = {
@@ -42,7 +42,7 @@ const RUN_STATUS_ICON: Record<string, string> = {
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '—'
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function fmtDuration(ms: number | null): string {
@@ -91,20 +91,20 @@ function RunHistory({ taskId }: { taskId: string }) {
   }, [taskId])
 
   if (loading) {
-    return <div style={{ color: '#475569', fontSize: '11px', padding: '8px 0' }}>Loading runs…</div>
+    return <div style={{ color: '#8c8c97', fontSize: '11px', padding: '8px 0' }}>Caricamento…</div>
   }
   if (!runs.length) {
-    return <div style={{ color: '#334155', fontSize: '11px', padding: '8px 0' }}>No runs yet.</div>
+    return <div style={{ color: '#8c8c97', fontSize: '11px', padding: '8px 0' }}>Mai eseguita.</div>
   }
 
   return (
     <div style={{ marginTop: '8px' }}>
-      <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>
-        Run History ({runs.length})
+      <div style={{ fontSize: '11px', fontWeight: 700, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>
+        Esecuzioni ({runs.length})
       </div>
-      <div style={{ borderLeft: '2px solid #1e293b', paddingLeft: '10px' }}>
+      <div style={{ borderLeft: '2px solid #2e2e36', paddingLeft: '10px' }}>
         {runs.map(run => {
-          const color = RUN_STATUS_COLOR[run.status] ?? '#94a3b8'
+          const color = RUN_STATUS_COLOR[run.status] ?? '#a9a9b4'
           const icon  = RUN_STATUS_ICON[run.status]  ?? '?'
           const isOpen = expanded === run.id
           return (
@@ -113,25 +113,25 @@ function RunHistory({ taskId }: { taskId: string }) {
               <div style={{
                 position: 'absolute', left: '-14px', top: '3px',
                 width: '8px', height: '8px', borderRadius: '50%',
-                background: color, border: '2px solid #0f172a',
+                background: color, border: '2px solid #1a1a1e',
               }} />
               <div
                 style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}
                 onClick={() => setExpanded(isOpen ? null : run.id)}
               >
-                <span style={{ fontSize: '10px', fontWeight: 700, color, minWidth: '16px' }}>{icon}</span>
-                <span style={{ fontSize: '11px', color: '#94a3b8' }}>{fmtDate(run.started_at)}</span>
-                <span style={{ fontSize: '11px', color: '#475569', marginLeft: 'auto' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color, minWidth: '16px' }}>{icon}</span>
+                <span style={{ fontSize: '11px', color: '#a9a9b4' }}>{fmtDate(run.started_at)}</span>
+                <span style={{ fontSize: '11px', color: '#8c8c97', marginLeft: 'auto' }}>
                   {fmtDuration(run.duration_ms)}
                 </span>
-                <span style={{ fontSize: '10px', color: '#334155' }}>{isOpen ? '▲' : '▶'}</span>
+                <span style={{ fontSize: '11px', color: '#8c8c97' }}>{isOpen ? '▲' : '▶'}</span>
               </div>
               {/* Expanded result */}
               {isOpen && !!run.result && (
                 <pre style={{
                   marginTop: '4px', padding: '6px 8px',
-                  background: '#0f172a', borderRadius: '4px',
-                  fontSize: '10px', color: '#94a3b8',
+                  background: '#1a1a1e', borderRadius: '4px',
+                  fontSize: '11px', color: '#a9a9b4',
                   whiteSpace: 'pre-wrap', wordBreak: 'break-all',
                   maxHeight: '120px', overflowY: 'auto',
                 }}>
@@ -163,8 +163,8 @@ function TaskCard({
   const [busy, setBusy] = useState(false)
   const [triggerResult, setTriggerResult] = useState<string | null>(null)
 
-  const typeColor = TASK_TYPE_COLOR[task.task_type] ?? '#94a3b8'
-  const borderColor = task.enabled ? typeColor : '#334155'
+  const typeColor = TASK_TYPE_COLOR[task.task_type] ?? '#a9a9b4'
+  const borderColor = task.enabled ? typeColor : '#8c8c97'
 
   const handleTrigger = async () => {
     setBusy(true)
@@ -182,7 +182,7 @@ function TaskCard({
 
   return (
     <div style={{
-      background: '#0f172a',
+      background: '#1a1a1e',
       border: `1px solid ${borderColor}33`,
       borderLeft: `3px solid ${borderColor}`,
       borderRadius: '8px',
@@ -198,7 +198,7 @@ function TaskCard({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px', flexWrap: 'wrap' }}>
             {/* Task type badge */}
             <span style={{
-              fontSize: '10px', fontWeight: 700,
+              fontSize: '11px', fontWeight: 700,
               color: typeColor, background: `${typeColor}18`,
               borderRadius: '4px', padding: '1px 6px',
               textTransform: 'uppercase', letterSpacing: '.06em',
@@ -206,17 +206,17 @@ function TaskCard({
 
             {/* Enabled/disabled */}
             <span style={{
-              fontSize: '10px', fontWeight: 700,
-              color: task.enabled ? '#10b981' : '#475569',
-              background: task.enabled ? '#10b98118' : '#1e293b',
+              fontSize: '11px', fontWeight: 700,
+              color: task.enabled ? '#00a888' : '#8c8c97',
+              background: task.enabled ? '#10b98118' : '#2e2e36',
               borderRadius: '4px', padding: '1px 6px',
               textTransform: 'uppercase', letterSpacing: '.04em',
             }}>{task.enabled ? 'enabled' : 'disabled'}</span>
 
             {/* Schedule badge */}
             <span style={{
-              fontSize: '10px', color: '#64748b',
-              background: '#1e293b', borderRadius: '4px',
+              fontSize: '11px', color: '#8c8c97',
+              background: '#2e2e36', borderRadius: '4px',
               padding: '1px 6px', fontFamily: 'monospace',
             }}>
               {task.schedule_type === 'cron' ? '◷' : '↻'} {scheduleLabel(task)}
@@ -224,39 +224,39 @@ function TaskCard({
           </div>
 
           {/* Title */}
-          <div style={{ fontSize: '14px', fontWeight: 600, color: '#f1f5f9', marginBottom: '3px' }}>
+          <div style={{ fontSize: '14px', fontWeight: 600, color: '#ececf1', marginBottom: '3px' }}>
             {task.name}
           </div>
           {task.description && (
-            <div style={{ fontSize: '12px', color: '#64748b' }}>{task.description}</div>
+            <div style={{ fontSize: '12px', color: '#8c8c97' }}>{task.description}</div>
           )}
         </div>
 
         {/* Expand toggle */}
         <button
           onClick={() => setExpanded(e => !e)}
-          style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', fontSize: '13px', padding: '2px 4px', flexShrink: 0 }}
-          title={expanded ? 'Collapse' : 'Show details'}
+          style={{ background: 'none', border: 'none', color: '#8c8c97', cursor: 'pointer', fontSize: '13px', padding: '2px 4px', flexShrink: 0 }}
+          title={expanded ? 'Chiudi' : 'Mostra i dettagli'}
         >{expanded ? '▲' : '▼'}</button>
       </div>
 
       {/* Stats row */}
-      <div style={{ display: 'flex', gap: '16px', marginTop: '10px', fontSize: '11px', color: '#475569' }}>
+      <div style={{ display: 'flex', gap: '16px', marginTop: '10px', fontSize: '11px', color: '#8c8c97' }}>
         <div>
-          <span style={{ color: '#334155' }}>Runs: </span>
-          <span style={{ color: '#94a3b8', fontWeight: 600 }}>{task.run_count}</span>
+          <span style={{ color: '#8c8c97' }}>Esecuzioni: </span>
+          <span style={{ color: '#a9a9b4', fontWeight: 600 }}>{task.run_count}</span>
         </div>
         <div>
-          <span style={{ color: '#334155' }}>Last: </span>
-          <span style={{ color: '#94a3b8' }}>{fmtDate(task.last_run_at)}</span>
+          <span style={{ color: '#8c8c97' }}>Ultima: </span>
+          <span style={{ color: '#a9a9b4' }}>{fmtDate(task.last_run_at)}</span>
         </div>
         <div>
-          <span style={{ color: '#334155' }}>Next: </span>
-          <span style={{ color: task.enabled ? typeColor : '#334155', fontWeight: 600 }}>
+          <span style={{ color: '#8c8c97' }}>Prossima: </span>
+          <span style={{ color: task.enabled ? typeColor : '#8c8c97', fontWeight: 600 }}>
             {task.enabled ? timeUntil(task.next_run_at) : '—'}
           </span>
           {task.enabled && task.next_run_at && (
-            <span style={{ color: '#475569', marginLeft: '4px' }}>({fmtDate(task.next_run_at)})</span>
+            <span style={{ color: '#8c8c97', marginLeft: '4px' }}>({fmtDate(task.next_run_at)})</span>
           )}
         </div>
       </div>
@@ -269,22 +269,22 @@ function TaskCard({
           onClick={async () => { setBusy(true); await onToggle(task.id, !task.enabled); setBusy(false) }}
           style={{
             fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-            background: task.enabled ? '#1e293b' : '#052e16',
-            color: task.enabled ? '#64748b' : '#10b981',
-            border: `1px solid ${task.enabled ? '#334155' : '#10b981'}`,
+            background: task.enabled ? '#2e2e36' : '#052e16',
+            color: task.enabled ? '#8c8c97' : '#00a888',
+            border: `1px solid ${task.enabled ? '#8c8c97' : '#00a888'}`,
           }}
-        >{task.enabled ? '⏸ Disable' : '▶ Enable'}</button>
+        >{task.enabled ? 'Sospendi' : 'Attiva'}</button>
 
         {/* Manual trigger */}
         <button
           disabled={busy}
           onClick={handleTrigger}
-          title="Run now"
+          title="Esegui ora"
           style={{
             fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-            background: '#0c1a2e', color: typeColor, border: `1px solid ${typeColor}`,
+            background: '#1a1a1e', color: typeColor, border: `1px solid ${typeColor}`,
           }}
-        >{busy ? '⟳ Running…' : '⚡ Run now'}</button>
+        >{busy ? 'In corso…' : 'Esegui ora'}</button>
 
         {/* Delete */}
         <button
@@ -295,10 +295,10 @@ function TaskCard({
           }}
           style={{
             fontSize: '11px', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer',
-            background: 'none', color: '#334155', border: '1px solid transparent',
+            background: 'none', color: '#8c8c97', border: '1px solid transparent',
             marginLeft: 'auto',
           }}
-          title="Delete task"
+          title="Elimina"
         >🗑</button>
       </div>
 
@@ -308,8 +308,8 @@ function TaskCard({
           marginTop: '8px', padding: '6px 10px',
           background: triggerResult.startsWith('✓') ? '#052e16' : '#450a0a',
           borderRadius: '5px', fontSize: '11px',
-          color: triggerResult.startsWith('✓') ? '#10b981' : '#ef4444',
-          border: `1px solid ${triggerResult.startsWith('✓') ? '#10b981' : '#ef4444'}44`,
+          color: triggerResult.startsWith('✓') ? '#00a888' : '#eb6263',
+          border: `1px solid ${triggerResult.startsWith('✓') ? '#00a888' : '#eb6263'}44`,
         }}>
           {triggerResult}
         </div>
@@ -317,19 +317,19 @@ function TaskCard({
 
       {/* Expanded details */}
       {expanded && (
-        <div style={{ marginTop: '14px', borderTop: '1px solid #1e293b', paddingTop: '12px' }}>
+        <div style={{ marginTop: '14px', borderTop: '1px solid #2e2e36', paddingTop: '12px' }}>
           {/* Config */}
           {Object.keys(task.task_config).length > 0 && (
             <div style={{ marginBottom: '12px' }}>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>
-                Config
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>
+                Configurazione
               </div>
               <pre style={{
-                background: '#070a12', borderRadius: '5px', padding: '8px 10px',
-                fontSize: '11px', color: '#94a3b8',
+                background: '#121215', borderRadius: '5px', padding: '8px 10px',
+                fontSize: '11px', color: '#a9a9b4',
                 whiteSpace: 'pre-wrap', wordBreak: 'break-all',
                 maxHeight: '120px', overflowY: 'auto',
-                border: '1px solid #1e293b',
+                border: '1px solid #2e2e36',
               }}>
                 {JSON.stringify(task.task_config, null, 2)}
               </pre>
@@ -337,9 +337,9 @@ function TaskCard({
           )}
 
           {/* Meta */}
-          <div style={{ display: 'flex', gap: '16px', fontSize: '10px', color: '#334155', marginBottom: '10px' }}>
-            <span>Created: {fmtDate(task.created_at)}</span>
-            <span>Updated: {fmtDate(task.updated_at)}</span>
+          <div style={{ display: 'flex', gap: '16px', fontSize: '11px', color: '#8c8c97', marginBottom: '10px' }}>
+            <span>Creata: {fmtDate(task.created_at)}</span>
+            <span>Modificata: {fmtDate(task.updated_at)}</span>
             <span style={{ fontFamily: 'monospace' }}>ID: {task.id.slice(0, 8)}…</span>
           </div>
 
@@ -354,12 +354,12 @@ function TaskCard({
 // ── New task form ──────────────────────────────────────────────────────────
 
 const SCHEDULE_PRESETS = [
-  { label: 'Every 5 min',   value: '300',        type: 'interval' as const },
-  { label: 'Every 30 min',  value: '1800',       type: 'interval' as const },
-  { label: 'Every hour',    value: '3600',       type: 'interval' as const },
-  { label: 'Every 6 hours', value: '0 */6 * * *', type: 'cron' as const },
-  { label: 'Daily at 3am',  value: '0 3 * * *',  type: 'cron' as const },
-  { label: 'Custom…',       value: '',           type: 'interval' as const },
+  { label: 'Ogni 5 minuti',   value: '300',        type: 'interval' as const },
+  { label: 'Ogni 30 minuti',  value: '1800',       type: 'interval' as const },
+  { label: 'Ogni ora',    value: '3600',       type: 'interval' as const },
+  { label: 'Ogni 6 ore', value: '0 */6 * * *', type: 'cron' as const },
+  { label: 'Ogni giorno alle 3',  value: '0 3 * * *',  type: 'cron' as const },
+  { label: 'Personalizzata…',       value: '',           type: 'interval' as const },
 ]
 
 function NewTaskForm({
@@ -408,7 +408,7 @@ function NewTaskForm({
       config = JSON.parse(configText)
       setConfigErr(null)
     } catch (e) {
-      setConfigErr(e instanceof Error ? e.message : 'Invalid JSON')
+      setConfigErr(e instanceof Error ? e.message : 'JSON non valido')
       return
     }
     setBusy(true)
@@ -431,39 +431,39 @@ function NewTaskForm({
 
   return (
     <div style={{
-      background: '#0f172a', border: '1px solid #06b6d444',
+      background: '#1a1a1e', border: '1px solid #06b6d444',
       borderRadius: '10px', padding: '16px', marginBottom: '14px',
     }}>
-      <div style={{ fontSize: '12px', fontWeight: 700, color: '#06b6d4', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '.06em' }}>
-        New Cron Task
+      <div style={{ fontSize: '12px', fontWeight: 700, color: '#338ced', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '.06em' }}>
+        Nuova attività
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         {/* Name */}
         <div>
-          <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '4px' }}>Name *</label>
+          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Nome *</label>
           <input
             value={name}
             onChange={e => setName(e.target.value)}
-            placeholder="Task name…"
+            placeholder="Nome…"
             style={inputStyle}
           />
         </div>
 
         {/* Description */}
         <div>
-          <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '4px' }}>Description</label>
+          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Descrizione</label>
           <input
             value={description}
             onChange={e => setDesc(e.target.value)}
-            placeholder="Optional description…"
+            placeholder="Facoltativa…"
             style={inputStyle}
           />
         </div>
 
         {/* Task type */}
         <div>
-          <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '4px' }}>Task Type *</label>
+          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Tipo *</label>
           <select
             value={taskType}
             onChange={e => handleTypeChange(e.target.value)}
@@ -474,14 +474,14 @@ function NewTaskForm({
             ))}
           </select>
           {/* Description of selected type */}
-          <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>
+          <div style={{ fontSize: '11px', color: '#8c8c97', marginTop: '4px' }}>
             {taskTypes.find(t => t.type === taskType)?.description}
           </div>
         </div>
 
         {/* Schedule presets */}
         <div>
-          <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '4px' }}>Schedule *</label>
+          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>Quando *</label>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
             {SCHEDULE_PRESETS.map(p => (
               <button
@@ -489,15 +489,15 @@ function NewTaskForm({
                 onClick={() => handlePreset(p)}
                 style={{
                   fontSize: '11px', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer',
-                  background: preset.label === p.label ? '#06b6d422' : '#1e293b',
-                  color: preset.label === p.label ? '#06b6d4' : '#64748b',
-                  border: `1px solid ${preset.label === p.label ? '#06b6d4' : '#334155'}`,
+                  background: preset.label === p.label ? '#06b6d422' : '#2e2e36',
+                  color: preset.label === p.label ? '#338ced' : '#8c8c97',
+                  border: `1px solid ${preset.label === p.label ? '#338ced' : '#8c8c97'}`,
                 }}
               >{p.label}</button>
             ))}
           </div>
 
-          {/* Custom schedule inputs (when "Custom…" selected) */}
+          {/* Custom schedule inputs (when "Personalizzata…" selected) */}
           {preset.label === 'Custom…' && (
             <div style={{ display: 'flex', gap: '8px' }}>
               <select
@@ -505,20 +505,20 @@ function NewTaskForm({
                 onChange={e => setSType(e.target.value as 'cron' | 'interval')}
                 style={{ ...inputStyle, width: '90px' }}
               >
-                <option value="interval">Interval</option>
+                <option value="interval">Intervallo</option>
                 <option value="cron">Cron</option>
               </select>
               <input
                 value={customSchedule}
                 onChange={e => setCustom(e.target.value)}
-                placeholder={scheduleType === 'interval' ? 'Seconds (e.g. 3600)' : 'Cron (e.g. 0 */6 * * *)'}
+                placeholder={scheduleType === 'interval' ? 'Secondi (es. 3600)' : 'Cron (es. 0 */6 * * *)'}
                 style={{ ...inputStyle, flex: 1 }}
               />
             </div>
           )}
 
           {resolvedSchedule && (
-            <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: '11px', color: '#8c8c97', marginTop: '4px', fontFamily: 'monospace' }}>
               ↻ {resolvedType} · {resolvedSchedule}
             </div>
           )}
@@ -526,8 +526,8 @@ function NewTaskForm({
 
         {/* Config JSON */}
         <div>
-          <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-            Task Config (JSON)
+          <label style={{ fontSize: '11px', color: '#8c8c97', display: 'block', marginBottom: '4px' }}>
+            Configurazione (JSON)
           </label>
           <textarea
             value={configText}
@@ -541,7 +541,7 @@ function NewTaskForm({
             }}
           />
           {configError && (
-            <div style={{ fontSize: '11px', color: '#ef4444', marginTop: '4px' }}>✕ {configError}</div>
+            <div style={{ fontSize: '11px', color: '#eb6263', marginTop: '4px' }}>✕ {configError}</div>
           )}
         </div>
 
@@ -552,17 +552,17 @@ function NewTaskForm({
             onClick={handleSave}
             style={{
               fontSize: '12px', padding: '5px 16px', borderRadius: '5px', cursor: 'pointer',
-              background: '#06b6d422', color: '#06b6d4', border: '1px solid #06b6d4',
+              background: '#06b6d422', color: '#338ced', border: '1px solid #338ced',
               opacity: !canSave || busy ? 0.5 : 1,
             }}
-          >{busy ? 'Creating…' : 'Create Task'}</button>
+          >{busy ? 'Creazione…' : 'Crea'}</button>
           <button
             onClick={onCancel}
             style={{
               fontSize: '12px', padding: '5px 14px', borderRadius: '5px', cursor: 'pointer',
-              background: '#1e293b', color: '#64748b', border: '1px solid #334155',
+              background: '#2e2e36', color: '#8c8c97', border: '1px solid #3a3a44',
             }}
-          >Cancel</button>
+          >Annulla</button>
         </div>
       </div>
     </div>
@@ -571,8 +571,8 @@ function NewTaskForm({
 
 const inputStyle: React.CSSProperties = {
   width: '100%', boxSizing: 'border-box',
-  background: '#1e293b', border: '1px solid #334155',
-  borderRadius: '5px', color: '#f1f5f9',
+  background: '#2e2e36', border: '1px solid #3a3a44',
+  borderRadius: '5px', color: '#ececf1',
   padding: '6px 10px', fontSize: '12px',
   outline: 'none',
 }
@@ -590,33 +590,33 @@ function SummaryBar({ tasks }: { tasks: CronTask[] }) {
   return (
     <div style={{
       display: 'flex', gap: '16px', flexWrap: 'wrap',
-      background: '#0f172a', borderRadius: '8px',
+      background: '#1a1a1e', borderRadius: '8px',
       padding: '10px 14px', marginBottom: '16px',
-      border: '1px solid #1e293b', fontSize: '12px', color: '#64748b',
+      border: '1px solid #2e2e36', fontSize: '12px', color: '#8c8c97',
     }}>
       <div>
-        <span style={{ color: '#334155' }}>Total: </span>
-        <span style={{ color: '#f1f5f9', fontWeight: 700 }}>{tasks.length}</span>
+        <span style={{ color: '#8c8c97' }}>Totale: </span>
+        <span style={{ color: '#ececf1', fontWeight: 700 }}>{tasks.length}</span>
       </div>
       <div>
-        <span style={{ color: '#334155' }}>Enabled: </span>
-        <span style={{ color: '#10b981', fontWeight: 700 }}>{enabled}</span>
+        <span style={{ color: '#8c8c97' }}>Attive: </span>
+        <span style={{ color: '#00a888', fontWeight: 700 }}>{enabled}</span>
       </div>
       <div>
-        <span style={{ color: '#334155' }}>Disabled: </span>
-        <span style={{ color: '#475569', fontWeight: 700 }}>{tasks.length - enabled}</span>
+        <span style={{ color: '#8c8c97' }}>Sospese: </span>
+        <span style={{ color: '#8c8c97', fontWeight: 700 }}>{tasks.length - enabled}</span>
       </div>
       <div>
-        <span style={{ color: '#334155' }}>Total runs: </span>
-        <span style={{ color: '#94a3b8', fontWeight: 700 }}>{totalRuns}</span>
+        <span style={{ color: '#8c8c97' }}>Esecuzioni: </span>
+        <span style={{ color: '#a9a9b4', fontWeight: 700 }}>{totalRuns}</span>
       </div>
       {/* Type breakdown */}
       <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         {Object.entries(typeCounts).map(([type, count]) => (
           <span key={type} style={{
-            fontSize: '10px', padding: '1px 6px', borderRadius: '4px',
-            background: `${TASK_TYPE_COLOR[type] ?? '#94a3b8'}18`,
-            color: TASK_TYPE_COLOR[type] ?? '#94a3b8',
+            fontSize: '11px', padding: '1px 6px', borderRadius: '4px',
+            background: `${TASK_TYPE_COLOR[type] ?? '#a9a9b4'}18`,
+            color: TASK_TYPE_COLOR[type] ?? '#a9a9b4',
             fontWeight: 600,
           }}>{type.replace(/_/g, ' ')}: {count}</span>
         ))}
@@ -691,9 +691,9 @@ export default function CronPanel({ active }: { active: boolean }) {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
         <div>
-          <div style={{ fontSize: '16px', fontWeight: 700, color: '#f1f5f9' }}>Cron Tasks</div>
-          <div style={{ fontSize: '11px', color: '#475569' }}>
-            Internal recurring tasks — scheduled and executed autonomously by ECHO
+          <div style={{ fontSize: '16px', fontWeight: 700, color: '#ececf1' }}>Attività</div>
+          <div style={{ fontSize: '11px', color: '#8c8c97' }}>
+            ECHO le esegue da solo agli orari indicati
           </div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -701,25 +701,25 @@ export default function CronPanel({ active }: { active: boolean }) {
             onClick={() => load()}
             disabled={loading}
             style={{
-              background: '#1e293b', border: '1px solid #334155', borderRadius: '6px',
-              color: '#64748b', cursor: 'pointer', padding: '4px 10px', fontSize: '12px',
+              background: '#2e2e36', border: '1px solid #3a3a44', borderRadius: '6px',
+              color: '#8c8c97', cursor: 'pointer', padding: '4px 10px', fontSize: '12px',
             }}
-          >{loading ? '⟳' : '↺'} Refresh</button>
+          >Aggiorna</button>
           <button
             onClick={() => setShowNewForm(f => !f)}
             style={{
-              background: '#06b6d422', border: '1px solid #06b6d4', borderRadius: '6px',
-              color: '#06b6d4', cursor: 'pointer', padding: '4px 12px', fontSize: '12px', fontWeight: 600,
+              background: '#06b6d422', border: '1px solid #338ced', borderRadius: '6px',
+              color: '#338ced', cursor: 'pointer', padding: '4px 12px', fontSize: '12px', fontWeight: 600,
             }}
-          >+ New Task</button>
+          >Nuova attività</button>
         </div>
       </div>
 
       {/* Error */}
       {error && (
         <div style={{
-          background: '#450a0a', border: '1px solid #ef4444',
-          borderRadius: '6px', padding: '10px', color: '#ef4444',
+          background: '#450a0a', border: '1px solid #eb6263',
+          borderRadius: '6px', padding: '10px', color: '#eb6263',
           marginBottom: '12px', fontSize: '12px',
         }}>
           {error}
@@ -747,9 +747,9 @@ export default function CronPanel({ active }: { active: boolean }) {
               onClick={() => setFilter(f)}
               style={{
                 fontSize: '11px', padding: '3px 10px', borderRadius: '5px', cursor: 'pointer',
-                background: filter === f ? '#1e3a5f' : '#1e293b',
-                color: filter === f ? '#06b6d4' : '#475569',
-                border: `1px solid ${filter === f ? '#06b6d4' : '#334155'}`,
+                background: filter === f ? '#1e3a5f' : '#2e2e36',
+                color: filter === f ? '#338ced' : '#8c8c97',
+                border: `1px solid ${filter === f ? '#338ced' : '#8c8c97'}`,
                 textTransform: 'capitalize',
               }}
             >{f} {f === 'all' ? `(${tasks.length})` : f === 'enabled' ? `(${tasks.filter(t => t.enabled).length})` : `(${tasks.filter(t => !t.enabled).length})`}</button>
@@ -760,14 +760,14 @@ export default function CronPanel({ active }: { active: boolean }) {
       {/* Empty state */}
       {filteredTasks.length === 0 && !loading && (
         <div style={{
-          textAlign: 'center', color: '#334155', padding: '48px 20px',
-          border: '1px dashed #1e293b', borderRadius: '10px',
+          textAlign: 'center', color: '#8c8c97', padding: '48px 20px',
+          border: '1px dashed #2e2e36', borderRadius: '10px',
         }}>
           <div style={{ fontSize: '36px', marginBottom: '10px' }}>⏱</div>
           <div style={{ fontSize: '13px', lineHeight: 1.6 }}>
             {tasks.length === 0
-              ? <>No cron tasks yet.<br />Click <strong style={{ color: '#06b6d4' }}>+ New Task</strong> to schedule your first recurring task.</>
-              : 'No tasks match this filter.'}
+              ? <>Nessuna attività pianificata.<br />Usa <strong style={{ color: '#338ced' }}>Nuova attività</strong> per creare la prima.</>
+              : 'Nessuna attività con questo filtro.'}
           </div>
         </div>
       )}

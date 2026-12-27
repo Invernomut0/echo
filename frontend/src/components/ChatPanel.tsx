@@ -1,23 +1,22 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import type React from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
-
-/** crypto.randomUUID() requires a secure context (HTTPS/localhost).
- *  This fallback works on plain-HTTP LAN addresses too. */
-const genId = (): string => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  // Fallback: RFC-4122 v4 UUID via Math.random
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
-  })
-}
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
+import { PrismAsyncLight as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { streamInteract, type MetaState, type MemorySources } from '../api'
+import { ArrowDown, ArrowUp, Check, Copy, PanelRight, RotateCcw, Square, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
+import { rateInteraction, streamInteract, type MemorySources, type StateResponse } from '../api'
+import { fmtMs, fmtWhen } from '../lib/format'
+import { AGENT_LABELS, DRIVE_COLORS, DRIVE_HINTS, DRIVE_LABELS, moodOf } from '../lib/theme'
+import { Meter } from './ui'
+import { TurnSteps, type ChatStep } from './TurnSteps'
+
+/** crypto.randomUUID() needs a secure context; this also works over plain HTTP on the LAN. */
+const genId = (): string =>
+  typeof crypto?.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 const markdownComponents: Components = {
   code({ children, className, node: _node, ...rest }) {
@@ -44,281 +43,419 @@ const markdownComponents: Components = {
   },
 }
 
-function MarkdownContent({ content }: { content: string }) {
+const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
       {content}
     </ReactMarkdown>
   )
-}
+})
 
-function MemoryBadges({ sources }: { sources?: MemorySources }) {
-  if (!sources || (sources.episodic === 0 && sources.semantic === 0 && !sources.wiki)) return null
-  return (
-    <div className="memory-badges">
-      {sources.episodic > 0 && (
-        <span
-          className="memory-badge episodic"
-          title={`${sources.episodic} episodic memor${sources.episodic > 1 ? 'ies' : 'y'} used`}
-        >
-          <span className="memory-badge-dot" />
-          episodic&nbsp;&times;{sources.episodic}
-        </span>
-      )}
-      {sources.semantic > 0 && (
-        <span
-          className="memory-badge semantic"
-          title={`${sources.semantic} semantic memor${sources.semantic > 1 ? 'ies' : 'y'} used`}
-        >
-          <span className="memory-badge-dot" />
-          semantic&nbsp;&times;{sources.semantic}
-        </span>
-      )}
-      {(sources.wiki ?? 0) > 0 && (
-        <span
-          className="memory-badge wiki"
-          title={`${sources.wiki} wiki page${(sources.wiki ?? 0) > 1 ? 's' : ''} used`}
-        >
-          <span className="memory-badge-dot" />
-          wiki&nbsp;&times;{sources.wiki}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function ToolBadges({ tools }: { tools?: string[] }) {
-  if (!tools || tools.length === 0) return null
-  return (
-    <div className="memory-badges">
-      {tools.map((name) => (
-        <span
-          key={name}
-          className="memory-badge tool"
-          title={`Tool called: ${name}`}
-        >
-          <span className="memory-badge-dot" />
-          {name}
-        </span>
-      ))}
-    </div>
-  )
-}
 
 const STORAGE_KEY = 'echo_chat_messages'
+const SIDE_KEY = 'echo_chat_side'
+
+const SUGGESTIONS = [
+  'Cosa ricordi di me?',
+  'Che cosa stai imparando in questo periodo?',
+  'Aiutami a pianificare la settimana',
+  'Quali strumenti puoi usare?',
+]
 
 interface Message {
   id: string
   role: 'user' | 'assistant'
   content: string
+  at?: string
   streaming?: boolean
+  /** The turn failed: kept on screen, not sent back as history. */
+  error?: string
+  /** Stopped by the user: ECHO has not stored it. */
+  stopped?: boolean
+  interactionId?: string
+  rating?: 1 | -1 | null
   memorySources?: MemorySources
   toolsUsed?: string[]
+  agents?: string[]
+  totalMs?: number | null
+  steps?: ChatStep[]
 }
 
 function loadMessages(): Message[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as Message[]
-    // strip any leftover streaming flag from a previous interrupted session
-    return parsed.map((m) => ({ ...m, streaming: false }))
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') as Message[]
+    // A page closed mid-answer leaves an empty reply behind.
+    return saved.map((m) => ({ ...m, streaming: false })).filter((m) => m.content || m.error)
   } catch {
     return []
   }
 }
 
-function saveMessages(msgs: Message[]) {
-  try {
-    // only persist completed messages (no partial streaming state)
-    const toSave = msgs.map((m) => ({ ...m, streaming: false }))
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave))
-  } catch { /* storage full or unavailable */ }
+const KEEP_DETAILS = 20 // answers whose step details survive a reload
+const KEEP_CHARS = 20_000
+
+/** Reasoning and tool results are long: only recent ones fit in the browser storage. */
+function forStorage(messages: Message[]): Message[] {
+  const cut = messages.length - KEEP_DETAILS * 2
+  return messages.map((m, i) => m.steps ? {
+    ...m,
+    steps: m.steps.map(({ request, result, thinking, ...s }) =>
+      i < cut ? s : { ...s, request, result, thinking: thinking?.slice(0, KEEP_CHARS) }),
+  } : m)
+}
+
+/** The exchanges ECHO really had: without failed or stopped answers and their questions. */
+function toHistory(messages: Message[]) {
+  const out: Array<{ role: string; content: string }> = []
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    const reply = messages[i + 1]
+    if (m.role === 'user' && reply?.role === 'assistant' && (reply.error || reply.stopped)) { i++; continue }
+    out.push({ role: m.role, content: m.content })
+  }
+  return out
 }
 
 interface Props {
-  onMetaStateUpdate?: (ms: MetaState) => void
+  state: StateResponse | null
+  /** False while another page is on screen. */
+  active: boolean
+  onTurnDone?: () => void
 }
 
-export default function ChatPanel({ onMetaStateUpdate }: Props) {
+export default function ChatPanel({ state, active, onTurnDone }: Props) {
   const [messages, setMessages] = useState<Message[]>(loadMessages)
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [statusMessage, setStatusMessage] = useState('')
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const [status, setStatus] = useState('')
+  const [atBottom, setAtBottom] = useState(true)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [side, setSide] = useState(() => localStorage.getItem(SIDE_KEY) !== 'closed')
+  const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const stopRef = useRef<(() => void) | null>(null)
-  // Accumulate delta text between throttled flushes to avoid O(n) re-renders per token
-  const deltaBufferRef = useRef('')
-  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const streamingMsgIdRef = useRef<string | null>(null)
 
-  // Persist to localStorage whenever streaming ends (not during, to avoid partial states)
   useEffect(() => {
-    if (!streaming) {
-      saveMessages(messages)
-    }
+    if (streaming) return
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(forStorage(messages))) } catch { /* storage full */ }
   }, [streaming, messages])
 
+  useEffect(() => () => stopRef.current?.(), [])
+  useEffect(() => { if (active) inputRef.current?.focus() }, [active])
+
+  // Follow the answer only if the reader has not scrolled up.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    const el = listRef.current
+    if (el && atBottom && active) el.scrollTop = el.scrollHeight
+  }, [messages, status, atBottom, active])
 
-  const clearChat = useCallback(() => {
-    if (streaming) return
-    stopRef.current?.()
-    setMessages([])
-    setInput('')
-    localStorage.removeItem(STORAGE_KEY)
-  }, [streaming])
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el || !active) return // hidden, it would measure 0
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
+  }, [input, active])
 
-  const send = useCallback(() => {
-    const text = input.trim()
-    if (!text || streaming) return
-    setInput('')
+  useEffect(() => {
+    if (!confirmClear) return
+    const id = setTimeout(() => setConfirmClear(false), 4000)
+    return () => clearTimeout(id)
+  }, [confirmClear])
 
-    const userMsg: Message = { id: genId(), role: 'user', content: text }
-    const assistantMsg: Message = { id: genId(), role: 'assistant', content: '', streaming: true }
-
-    streamingMsgIdRef.current = assistantMsg.id
-    deltaBufferRef.current = ''
-
-    setMessages((prev) => [...prev, userMsg, assistantMsg])
+  const ask = useCallback((text: string, previous: Message[]) => {
+    const now = new Date().toISOString()
+    const id = genId()
+    setMessages([
+      ...previous,
+      { id: genId(), role: 'user', content: text, at: now },
+      { id, role: 'assistant', content: '', at: now, streaming: true },
+    ])
     setStreaming(true)
+    setStatus('')
+    setAtBottom(true)
 
-    // Flush accumulated delta into state at most every 40ms (~25fps)
-    const flushDelta = () => {
-      const buf = deltaBufferRef.current
-      if (!buf) return
-      deltaBufferRef.current = ''
-      const id = streamingMsgIdRef.current
-      if (!id) return
-      setMessages((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, content: m.content + buf } : m))
-      )
+    // Text is flushed every 40 ms: one render per token would be far too many.
+    let buffer = ''
+    const thoughts = new Map<string, string>()
+    let order = 0
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const patch = (fn: (m: Message) => Message) =>
+      setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)))
+    const flush = () => {
+      if (timer) clearTimeout(timer)
+      timer = null
+      if (!buffer && !thoughts.size) return
+      const text = buffer
+      const thought = new Map(thoughts)
+      buffer = ''
+      thoughts.clear()
+      patch((m) => ({
+        ...m,
+        content: m.content + text,
+        steps: thought.size
+          ? m.steps?.map((s) => (thought.has(s.id) ? { ...s, thinking: (s.thinking ?? '') + thought.get(s.id) } : s))
+          : m.steps,
+      }))
+    }
+    const finish = (extra: Partial<Message>) => {
+      flush()
+      patch((m) => ({ ...m, ...extra, streaming: false }))
+      setStreaming(false)
+      setStatus('')
+      stopRef.current = null
+      onTurnDone?.()
     }
 
-    const history = messages.map((m) => ({ role: m.role, content: m.content }))
+    const abort = streamInteract(text, toHistory(previous), {
+      onDelta: (delta) => {
+        setStatus('')
+        buffer += delta
+        timer ??= setTimeout(flush, 40)
+      },
+      onStatus: setStatus,
+      onStep: (step) => {
+        flush()
+        if (step.kind === 'thinking') setStatus('') // the last tool is done
+        const at = order++
+        patch((m) => {
+          const steps = m.steps ?? []
+          return {
+            ...m,
+            steps: step.state === 'running'
+              ? [...steps, { ...step, from: at }]
+              : steps.map((s) => (s.id === step.id ? { ...s, ...step, to: at } : s)),
+          }
+        })
+      },
+      onThinking: (stepId, text) => {
+        thoughts.set(stepId, (thoughts.get(stepId) ?? '') + text)
+        timer ??= setTimeout(flush, 40)
+      },
+      onDone: (r) => finish({
+        interactionId: r.interactionId, memorySources: r.memorySources,
+        toolsUsed: r.tools, agents: r.agents, totalMs: r.totalMs,
+      }),
+      onError: (error) => finish({ error }),
+    })
+    stopRef.current = () => { abort(); finish({ stopped: true }) }
+  }, [onTurnDone])
 
-    stopRef.current = streamInteract(
-      text,
-      history,
-      (delta) => {
-        setStatusMessage('')
-        deltaBufferRef.current += delta
-        if (!flushTimerRef.current) {
-          flushTimerRef.current = setTimeout(() => {
-            flushTimerRef.current = null
-            flushDelta()
-          }, 40)
-        }
-      },
-      (ms, memorySources, toolsUsed) => {
-        // Flush any remaining buffered text immediately
-        if (flushTimerRef.current) {
-          clearTimeout(flushTimerRef.current)
-          flushTimerRef.current = null
-        }
-        flushDelta()
-        setStatusMessage('')
-        const id = streamingMsgIdRef.current
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === id ? { ...m, streaming: false, memorySources, toolsUsed } : m
-          )
-        )
-        setStreaming(false)
-        streamingMsgIdRef.current = null
-        onMetaStateUpdate?.(ms)
-      },
-      (err) => {
-        if (flushTimerRef.current) {
-          clearTimeout(flushTimerRef.current)
-          flushTimerRef.current = null
-        }
-        flushDelta()
-        setStatusMessage('')
-        const id = streamingMsgIdRef.current
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === id
-              ? { ...m, content: `[Error: ${err}]`, streaming: false }
-              : m
-          )
-        )
-        setStreaming(false)
-        streamingMsgIdRef.current = null
-      },
-      (status) => {
-        setStatusMessage(status)
-      }
-    )
-  }, [input, streaming, messages, onMetaStateUpdate])
+  const send = useCallback((text = input) => {
+    const clean = text.trim()
+    if (!clean || streaming) return
+    setInput('')
+    ask(clean, messages)
+  }, [input, streaming, messages, ask])
 
-  const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      send()
-    }
+  const retry = useCallback(() => {
+    const question = messages[messages.length - 2]
+    if (streaming || question?.role !== 'user') return
+    ask(question.content, messages.slice(0, -2))
+  }, [messages, streaming, ask])
+
+  const rate = useCallback(async (msg: Message, rating: 1 | -1) => {
+    if (!msg.interactionId) return
+    const next = msg.rating === rating ? null : rating
+    const show = (value: 1 | -1 | null) =>
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, rating: value } : m)))
+    show(next)
+    try { await rateInteraction(msg.interactionId, next); onTurnDone?.() } catch { show(msg.rating ?? null) }
+  }, [onTurnDone])
+
+  const clear = () => {
+    if (!confirmClear) { setConfirmClear(true); return }
+    setConfirmClear(false)
+    setMessages([])
+  }
+
+  const toggleSide = () => setSide((v) => {
+    localStorage.setItem(SIDE_KEY, v ? 'closed' : 'open')
+    return !v
+  })
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
+    if (e.key === 'Escape' && streaming) stopRef.current?.()
+  }
+
+  const lastDone = [...messages].reverse().find((m) => m.role === 'assistant' && m.interactionId)
+
+  return (
+    <div className="chat">
+      <div className="chat-main">
+        <div
+          className="chat-list"
+          ref={listRef}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
+          }}
+        >
+          {messages.length === 0 ? (
+            <div className="chat-welcome">
+              <h2>Di cosa parliamo?</h2>
+              <p>ECHO ricorda le conversazioni e le usa per le risposte successive.</p>
+              <div className="chat-suggestions">
+                {SUGGESTIONS.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}
+              </div>
+            </div>
+          ) : messages.map((msg, i) => (
+            <ChatMessage
+              key={msg.id}
+              msg={msg}
+              status={msg.streaming ? status : ''}
+              onRate={rate}
+              onRetry={i === messages.length - 1 && !streaming ? retry : undefined}
+            />
+          ))}
+        </div>
+
+        {!atBottom && (
+          <button className="chat-jump" onClick={() => setAtBottom(true)} aria-label="Vai all’ultimo messaggio">
+            <ArrowDown size={16} />
+          </button>
+        )}
+
+        <div className="composer">
+          <div className="composer-box">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Scrivi a ECHO"
+              aria-label="Messaggio"
+              rows={1}
+            />
+            {streaming ? (
+              <button className="composer-send" onClick={() => stopRef.current?.()} aria-label="Ferma la risposta" title="Ferma (Esc)">
+                <Square size={14} fill="currentColor" />
+              </button>
+            ) : (
+              <button className="composer-send" onClick={() => send()} disabled={!input.trim()} aria-label="Invia" title="Invia (Invio)">
+                <ArrowUp size={17} />
+              </button>
+            )}
+          </div>
+          <div className="composer-foot">
+            <span className="composer-keys">Invio per spedire, Maiusc+Invio per andare a capo</span>
+            {messages.length > 0 && !streaming && (
+              <button className="btn btn--quiet" onClick={clear} title="Toglie i messaggi da questa pagina. I ricordi di ECHO restano.">
+                <Trash2 size={13} aria-hidden /> {confirmClear ? 'Conferma: svuota' : 'Svuota la chat'}
+              </button>
+            )}
+            <button className="btn btn--quiet chat-side-toggle" onClick={toggleSide} aria-pressed={side}>
+              <PanelRight size={13} aria-hidden /> {side ? 'Nascondi dettagli' : 'Mostra dettagli'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {side && <ChatSide state={state} last={lastDone} />}
+    </div>
+  )
+}
+
+interface MessageProps {
+  msg: Message
+  status: string
+  onRate: (msg: Message, rating: 1 | -1) => void
+  onRetry?: () => void
+}
+
+const ChatMessage = memo(function ChatMessage({ msg, status, onRate, onRetry }: MessageProps) {
+  const [copied, setCopied] = useState(false)
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(msg.content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch { /* clipboard blocked by the browser */ }
+  }
+
+  if (msg.role === 'user') {
+    return <div className="msg msg--user"><div className="msg-body">{msg.content}</div></div>
   }
 
   return (
-    <>
-      <div className="chat-container">
-        {messages.length === 0 && (
-          <div style={{ textAlign: 'center', color: '#475569', paddingTop: 60 }}>
-            <div style={{ fontSize: 32, marginBottom: 8 }}>◈</div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#94a3b8' }}>ECHO is ready</div>
-            <div style={{ fontSize: 11, marginTop: 4 }}>Start a conversation</div>
-          </div>
-        )}
-        {messages.map((msg) => (
-          <div key={msg.id} className={`chat-message ${msg.role}`}>
-            <div className={`chat-bubble${msg.role === 'assistant' ? ' md' : ''}${msg.streaming && msg.content ? ' streaming-cursor' : ''}`}>
-              {msg.role === 'assistant'
-                ? <MarkdownContent content={msg.content} />
-                : msg.content}
-              {msg.streaming && !msg.content && (
-                <span className="streaming-status">
-                  {statusMessage || 'Thinking…'}
-                </span>
-              )}
-              {msg.role === 'assistant' && !msg.streaming && (
-                <>
-                  <MemoryBadges sources={msg.memorySources} />
-                  <ToolBadges tools={msg.toolsUsed} />
-                </>
-              )}
-            </div>
-            <div className="chat-meta">{msg.role === 'user' ? 'You' : 'ECHO'}</div>
-          </div>
-        ))}
-        <div ref={bottomRef} />
-      </div>
+    <article className="msg msg--echo" aria-busy={msg.streaming}>
+      {msg.steps && <TurnSteps steps={msg.steps} live={Boolean(msg.streaming)} answered={!msg.streaming && Boolean(msg.content)} />}
+      {msg.content && (
+        <div className={`msg-body chat-bubble md${msg.streaming ? ' streaming-cursor' : ''}`}>
+          <MarkdownContent content={msg.content} />
+        </div>
+      )}
+      {msg.streaming && (status || !msg.content) && (
+        <div className="msg-status" role="status">{status || 'Sto pensando…'}</div>
+      )}
+      {msg.error && <div className="msg-error" role="alert">Risposta non riuscita. {msg.error}</div>}
+      {msg.stopped && <div className="msg-note">Risposta fermata. ECHO non la conserva in memoria.</div>}
+      {!msg.streaming && (
+        <div className="msg-actions">
+          {msg.content && (
+            <button className="icon-btn" onClick={copy} aria-label="Copia la risposta" title="Copia">
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+            </button>
+          )}
+          {msg.interactionId && (
+            <>
+              <button className="icon-btn" onClick={() => onRate(msg, 1)} aria-pressed={msg.rating === 1} aria-label="Risposta utile" title="Utile"><ThumbsUp size={14} /></button>
+              <button className="icon-btn" onClick={() => onRate(msg, -1)} aria-pressed={msg.rating === -1} aria-label="Risposta non utile" title="Non utile"><ThumbsDown size={14} /></button>
+            </>
+          )}
+          {onRetry && (
+            <button className="icon-btn" onClick={onRetry} aria-label="Rifai la domanda" title="Rifai la domanda"><RotateCcw size={14} /></button>
+          )}
+          <span className="msg-meta">
+            {[msg.at && fmtWhen(msg.at), msg.totalMs != null && fmtMs(msg.totalMs), ...sourcesOf(msg)].filter(Boolean).join(' · ')}
+          </span>
+        </div>
+      )}
+    </article>
+  )
+})
 
-      <div className="chat-input-row">
-        <textarea
-          className="chat-textarea"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKey}
-          placeholder="Message ECHO… (Enter to send)"
-          rows={1}
-          disabled={streaming}
-        />
-        <button className="send-btn" onClick={send} disabled={streaming || !input.trim()}>
-          {streaming ? 'Thinking…' : 'Send'}
-        </button>
-        {messages.length > 0 && !streaming && (
-          <button
-            className="send-btn"
-            onClick={clearChat}
-            title="Clear conversation"
-            style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', color: '#f87171', minWidth: 36, padding: '0 10px' }}
-          >
-            ✕
-          </button>
-        )}
-      </div>
-    </>
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function sourcesOf(msg: Message): string[] {
+  const s = msg.memorySources
+  const memories = s ? s.episodic + s.semantic + (s.associative ?? 0) : 0
+  return [
+    s?.memkernel ? plural(s.memkernel, 'fatto ricordato', 'fatti ricordati') : '',
+    memories ? plural(memories, 'ricordo', 'ricordi') : '',
+    s?.wiki ? plural(s.wiki, 'pagina wiki', 'pagine wiki') : '',
+    msg.toolsUsed?.length ? plural(msg.toolsUsed.length, 'strumento', 'strumenti') : '',
+  ]
+}
+
+function ChatSide({ state, last }: { state: StateResponse | null; last?: Message }) {
+  const meta = state?.meta_state
+  const s = last?.memorySources
+  return (
+    <aside className="chat-side" aria-label="Dettagli">
+      <h3>Ultima risposta</h3>
+      {!last ? <p className="text-muted">Qui vedi ricordi, agenti e strumenti usati per rispondere.</p> : (
+        <dl className="facts facts--list">
+          <div><dt>Durata</dt><dd>{fmtMs(last.totalMs)}</dd></div>
+          {s?.memkernel ? <div><dt>Fatti ricordati</dt><dd>{s.memkernel}</dd></div> : null}
+          <div><dt>Episodi ricordati</dt><dd>{s?.episodic ?? 0}</dd></div>
+          <div><dt>Conoscenze</dt><dd>{s?.semantic ?? 0}</dd></div>
+          <div><dt>Collegamenti</dt><dd>{s?.associative ?? 0}</dd></div>
+          <div><dt>Pagine wiki</dt><dd>{s?.wiki ?? 0}</dd></div>
+          <div><dt>Agenti</dt><dd>{last.agents?.map((a) => AGENT_LABELS[a] ?? a).join(', ') || 'nessuno'}</dd></div>
+          <div><dt>Strumenti</dt><dd>{last.toolsUsed?.join(', ') || 'nessuno'}</dd></div>
+        </dl>
+      )}
+      <h3>Stato di ECHO</h3>
+      {!meta ? <p className="text-muted">In attesa del backend.</p> : (
+        <>
+          <div className="mood"><strong>{moodOf(meta.emotional_valence)}</strong></div>
+          {Object.keys(DRIVE_COLORS).map((k) => (
+            <Meter key={k} label={DRIVE_LABELS[k]} value={meta.drives[k as 'coherence']} color={DRIVE_COLORS[k]} hint={DRIVE_HINTS[k]} />
+          ))}
+        </>
+      )}
+    </aside>
   )
 }

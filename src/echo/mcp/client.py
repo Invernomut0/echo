@@ -23,6 +23,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from echo.core.config import settings
+from echo.core.subprocess_env import child_env
+
 logger = logging.getLogger(__name__)
 
 # Default config path (relative to project root, i.e. where the server is run from)
@@ -114,7 +117,8 @@ class _ServerConnection:
     def __init__(self, cfg: MCPServerConfig) -> None:
         self.cfg = cfg
         self._session: Any = None          # mcp.ClientSession
-        self._cm: Any = None               # the combined async context manager
+        self._task: asyncio.Task[None] | None = None  # owns the session, see _serve()
+        self._stop = asyncio.Event()
         self._tools: list[MCPToolDef] = []
         self.connected: bool = False
         self.error: str | None = None
@@ -126,38 +130,76 @@ class _ServerConnection:
 
     async def connect(self) -> None:
         """Open the MCP session and cache the tool list."""
+        self._stop = asyncio.Event()
+        ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._task = asyncio.create_task(self._serve(ready), name=f"mcp-{self.cfg.name}")
         try:
-            await self._do_connect()
-            self.connected = True
-            self.error = None
+            await ready
             logger.info("[MCP] %s connected — %d tool(s)", self.cfg.name, len(self._tools))
         except Exception as exc:  # noqa: BLE001
+            while isinstance(exc, ExceptionGroup):  # anyio wraps the actual cause
+                exc = exc.exceptions[0]
+            self.error = str(exc) or type(exc).__name__
+            logger.warning("[MCP] %s failed to connect: %s", self.cfg.name, self.error)
+
+    async def _serve(self, ready: asyncio.Future[None]) -> None:
+        """Own the connection from open to close.
+
+        The MCP SDK requires both to happen in the same task. Opening it in one and
+        closing it in another raised "Attempted to exit cancel scope in a different task"
+        at every shutdown and could leave server processes behind.
+        """
+        from mcp import ClientSession  # late: loads even if `mcp` is not installed
+
+        try:
+            async with (
+                self._transport() as (read_stream, write_stream),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                await session.initialize()
+                result = await session.list_tools()
+                self._tools = [
+                    MCPToolDef(
+                        server_name=self.cfg.name,
+                        name=t.name,
+                        description=t.description or "",
+                        input_schema=t.inputSchema if isinstance(t.inputSchema, dict) else {},
+                    )
+                    for t in result.tools
+                ]
+                self._session = session
+                self.connected = True
+                self.error = None
+                if not ready.done():
+                    ready.set_result(None)
+                await self._stop.wait()
+        except Exception as exc:  # noqa: BLE001
+            if ready.done():
+                logger.info("[MCP] %s closed with an error: %s", self.cfg.name, exc)
+            else:
+                ready.set_exception(exc)
+        finally:
+            self._session = None
             self.connected = False
-            self.error = str(exc)
-            logger.warning("[MCP] %s failed to connect: %s", self.cfg.name, exc)
+            if not ready.done():
+                ready.cancel()
 
-    async def _do_connect(self) -> None:
-        # Late-import so the module loads even if `mcp` is not installed yet
-        from mcp import ClientSession  # type: ignore[import-untyped]
-
+    def _transport(self) -> Any:
+        """Async context manager yielding the (read, write) streams of the server."""
         if self.cfg.transport == "stdio":
             from mcp.client.stdio import StdioServerParameters, stdio_client  # type: ignore[import-untyped]
 
-            # Start from the full process environment so the subprocess inherits
-            # everything (including env vars loaded from .env by Pydantic settings).
-            base_env = os.environ.copy()
-
+            merged_env = child_env(self.cfg.env)
+            if self.cfg.name == "echo-workspace":
+                merged_env["ECHO_SELF_MODIFICATION_ENABLED"] = str(
+                    settings.self_modification_enabled
+                ).lower()
             # Ensure common package-manager paths (npx, uvx, etc.) are reachable
             # even when the server is launched without the full interactive-shell PATH.
             _extra = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin"
-            cur_path = base_env.get("PATH", "")
+            cur_path = merged_env.get("PATH", "")
             if _extra not in cur_path:
-                base_env["PATH"] = f"{_extra}:{cur_path}"
-
-            # Only apply non-empty values from cfg.env so that placeholder entries
-            # like {"BRAVE_API_KEY": ""} don't override the real value already
-            # present in the process environment (loaded from .env).
-            merged_env = {**base_env, **{k: v for k, v in self.cfg.env.items() if v}}
+                merged_env["PATH"] = f"{_extra}:{cur_path}"
 
             _eff_user_path = (
                 os.path.expandvars(os.path.expanduser(self.cfg.user_path))
@@ -172,45 +214,23 @@ class _ServerConnection:
                 ),
                 env=merged_env,
             )
-            self._cm = stdio_client(params)
-            read_stream, write_stream = await self._cm.__aenter__()
-        elif self.cfg.transport == "sse":
+            return stdio_client(params)
+        if self.cfg.transport == "sse":
             from mcp.client.sse import sse_client  # type: ignore[import-untyped]
 
-            self._cm = sse_client(url=self.cfg.url)
-            read_stream, write_stream = await self._cm.__aenter__()
-        else:
-            raise ValueError(f"Unknown transport: {self.cfg.transport!r}")
-
-        self._session = ClientSession(read_stream, write_stream)
-        await self._session.__aenter__()
-        await self._session.initialize()
-
-        # Discover tools
-        result = await self._session.list_tools()
-        self._tools = [
-            MCPToolDef(
-                server_name=self.cfg.name,
-                name=t.name,
-                description=t.description or "",
-                input_schema=t.inputSchema if isinstance(t.inputSchema, dict) else {},
-            )
-            for t in result.tools
-        ]
+            return sse_client(url=self.cfg.url)
+        raise ValueError(f"Unknown transport: {self.cfg.transport!r}")
 
     async def disconnect(self) -> None:
         """Close the MCP session cleanly."""
-        try:
-            if self._session is not None:
-                await self._session.__aexit__(None, None, None)
-            if self._cm is not None:
-                await self._cm.__aexit__(None, None, None)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("[MCP] %s disconnect error: %s", self.cfg.name, exc)
-        finally:
-            self._session = None
-            self._cm = None
-            self.connected = False
+        task, self._task = self._task, None
+        if task is None:
+            return
+        self._stop.set()
+        done, _ = await asyncio.wait({task}, timeout=5.0)
+        if not done:  # still connecting, or the server does not close
+            task.cancel()
+            await asyncio.wait({task}, timeout=5.0)
 
     # ------------------------------------------------------------------
     # Tool invocation

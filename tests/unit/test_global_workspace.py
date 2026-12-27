@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from echo.workspace.global_workspace import GlobalWorkspace
 

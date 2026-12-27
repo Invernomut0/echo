@@ -15,16 +15,16 @@ import type { WikiNode, WikiLink, WikiGraphData } from '../api'
 
 // ── Category colours ────────────────────────────────────────────────────────
 const CAT_COLOR: Record<string, string> = {
-  entities:   '#06b6d4',   // cyan
-  concepts:   '#a78bfa',   // purple
-  sources:    '#f59e0b',   // amber
-  syntheses:  '#10b981',   // green
+  entities:   '#338ced',   // cyan
+  concepts:   '#9887ef',   // purple
+  sources:    '#d28e05',   // amber
+  syntheses:  '#00a888',   // green
 }
 const CAT_LABEL: Record<string, string> = {
-  entities:   'Entities',
-  concepts:   'Concepts',
-  sources:    'Sources',
-  syntheses:  'Syntheses',
+  entities:   'Entità',
+  concepts:   'Concetti',
+  sources:    'Fonti',
+  syntheses:  'Sintesi',
 }
 const CAT_EMOJI: Record<string, string> = {
   entities:   '👤',
@@ -35,7 +35,7 @@ const CAT_EMOJI: Record<string, string> = {
 
 function nodeColor(n: WikiNode, selected: WikiNode | null): string {
   if (selected?.id === n.id) return '#ffffff'
-  const base = CAT_COLOR[n.category] ?? '#64748b'
+  const base = CAT_COLOR[n.category] ?? '#8c8c97'
   const alpha = Math.round((0.45 + Math.min(n.degree / 10, 1) * 0.55) * 255)
     .toString(16).padStart(2, '0')
   return `${base}${alpha}`
@@ -71,12 +71,12 @@ function NodeDetail({
   return (
     <div style={panelStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <span style={{ color: CAT_COLOR[node.category] ?? '#64748b', fontWeight: 700, fontSize: 13 }}>
+        <span style={{ color: CAT_COLOR[node.category] ?? '#8c8c97', fontWeight: 700, fontSize: 13 }}>
           {CAT_EMOJI[node.category]} {CAT_LABEL[node.category] ?? node.category}
         </span>
         <button onClick={onClose} style={closeBtnStyle}>✕</button>
       </div>
-      <div style={{ color: '#e2e8f0', fontWeight: 600, fontSize: 14, marginBottom: 6 }}>{node.title}</div>
+      <div style={{ color: '#ececf1', fontWeight: 600, fontSize: 14, marginBottom: 6 }}>{node.title}</div>
       {node.tags.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
           {node.tags.map(t => (
@@ -84,15 +84,15 @@ function NodeDetail({
           ))}
         </div>
       )}
-      <div style={{ color: '#64748b', fontSize: 11, marginBottom: 10 }}>
-        Grado: <span style={{ color: '#94a3b8' }}>{node.degree}</span>
+      <div style={{ color: '#8c8c97', fontSize: 11, marginBottom: 10 }}>
+        Grado: <span style={{ color: '#a9a9b4' }}>{node.degree}</span>
         &nbsp;·&nbsp;{node.path}
       </div>
-      <div style={{ borderTop: '1px solid #1e293b', paddingTop: 10 }}>
+      <div style={{ borderTop: '1px solid #2e2e36', paddingTop: 10 }}>
         {loading ? (
-          <span style={{ color: '#475569', fontSize: 12 }}>Caricamento…</span>
+          <span style={{ color: '#8c8c97', fontSize: 12 }}>Caricamento…</span>
         ) : (
-          <div style={{ color: '#cbd5e1', fontSize: 12, lineHeight: 1.6, maxHeight: 320, overflowY: 'auto' }}>
+          <div style={{ color: '#ececf1', fontSize: 12, lineHeight: 1.6, maxHeight: 320, overflowY: 'auto' }}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{body ?? ''}</ReactMarkdown>
           </div>
         )}
@@ -161,21 +161,21 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
 
   const tabBtnStyle = (active: boolean): React.CSSProperties => ({
     flex: 1, padding: '5px 0', fontSize: 12, cursor: 'pointer', border: 'none',
-    borderRadius: 4, background: active ? '#1e293b' : 'transparent',
-    color: active ? '#e2e8f0' : '#64748b', fontWeight: active ? 600 : 400,
+    borderRadius: 4, background: active ? '#2e2e36' : 'transparent',
+    color: active ? '#ececf1' : '#8c8c97', fontWeight: active ? 600 : 400,
   })
 
   const dropZoneStyle: React.CSSProperties = {
-    border: `2px dashed ${dragOver ? '#f59e0b' : '#334155'}`,
+    border: `2px dashed ${dragOver ? '#d28e05' : '#8c8c97'}`,
     borderRadius: 6, padding: '18px 12px', textAlign: 'center',
     cursor: 'pointer', marginTop: 8,
     background: dragOver ? '#f59e0b08' : 'transparent',
-    color: '#64748b', fontSize: 12, transition: 'all .15s',
+    color: '#8c8c97', fontSize: 12, transition: 'all .15s',
   }
 
   return (
     <div style={panelStyle}>
-      <div style={{ color: '#e2e8f0', fontWeight: 600, marginBottom: 10 }}>📥 Ingesta nella Wiki</div>
+      <div style={{ color: '#ececf1', fontWeight: 600, marginBottom: 10 }}>Aggiungi alla wiki</div>
 
       {/* Tipo sorgente */}
       <select value={type} onChange={e => setType(e.target.value)} style={{ ...inputStyle, marginBottom: 8 }}>
@@ -204,7 +204,7 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
             onClick={() => fileInputRef.current?.click()}
           >
             Trascina qui i file o clicca<br />
-            <span style={{ color: '#475569' }}>.txt · .md · .pdf — più file contemporaneamente</span>
+            <span style={{ color: '#8c8c97' }}>.txt · .md · .pdf — più file contemporaneamente</span>
           </div>
           <input
             ref={fileInputRef}
@@ -219,11 +219,11 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
           {pendingFiles.length > 0 && (
             <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
               {pendingFiles.map(f => (
-                <div key={f.name} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#0f172a', borderRadius: 4, padding: '4px 8px' }}>
-                  <span style={{ fontSize: 11, color: '#cbd5e1', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {f.name} <span style={{ color: '#475569' }}>({(f.size / 1024).toFixed(0)} KB)</span>
+                <div key={f.name} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#1a1a1e', borderRadius: 4, padding: '4px 8px' }}>
+                  <span style={{ fontSize: 11, color: '#ececf1', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {f.name} <span style={{ color: '#8c8c97' }}>({(f.size / 1024).toFixed(0)} KB)</span>
                   </span>
-                  <button onClick={() => removeFile(f.name)} style={{ border: 'none', background: 'none', color: '#f43f5e', cursor: 'pointer', fontSize: 13, lineHeight: 1 }}>✕</button>
+                  <button onClick={() => removeFile(f.name)} style={{ border: 'none', background: 'none', color: '#eb6263', cursor: 'pointer', fontSize: 13, lineHeight: 1 }}>✕</button>
                 </div>
               ))}
             </div>
@@ -265,7 +265,7 @@ function IngestPanel({ onDone }: { onDone: () => void }) {
       {results.length > 0 && (
         <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 3 }}>
           {results.map((r, i) => (
-            <div key={i} style={{ fontSize: 11, color: r.startsWith('✓') ? '#10b981' : '#f43f5e' }}>{r}</div>
+            <div key={i} style={{ fontSize: 11, color: r.startsWith('✓') ? '#00a888' : '#eb6263' }}>{r}</div>
           ))}
         </div>
       )}
@@ -294,7 +294,7 @@ function QueryPanel() {
 
   return (
     <div style={panelStyle}>
-      <div style={{ color: '#e2e8f0', fontWeight: 600, marginBottom: 10 }}>🔍 Query wiki</div>
+      <div style={{ color: '#ececf1', fontWeight: 600, marginBottom: 10 }}>Chiedi alla wiki</div>
       <div style={{ display: 'flex', gap: 6 }}>
         <input
           value={question}
@@ -309,11 +309,11 @@ function QueryPanel() {
       </div>
       {answer && (
         <div style={{ marginTop: 10 }}>
-          <div style={{ color: '#94a3b8', fontSize: 11, marginBottom: 4 }}>
+          <div style={{ color: '#a9a9b4', fontSize: 11, marginBottom: 4 }}>
             Pagine consultate: {answer.pages.join(', ') || '—'}
-            {answer.synthesis && <span style={{ marginLeft: 6, color: '#10b981' }}>· archiviata come sintesi</span>}
+            {answer.synthesis && <span style={{ marginLeft: 6, color: '#00a888' }}>· archiviata come sintesi</span>}
           </div>
-          <div style={{ color: '#cbd5e1', fontSize: 12, lineHeight: 1.6, maxHeight: 260, overflowY: 'auto' }}>
+          <div style={{ color: '#ececf1', fontSize: 12, lineHeight: 1.6, maxHeight: 260, overflowY: 'auto' }}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer.answer}</ReactMarkdown>
           </div>
         </div>
@@ -331,8 +331,8 @@ function LogPanel() {
 
   return (
     <div style={{ ...panelStyle, maxHeight: 400, overflowY: 'auto' }}>
-      <div style={{ color: '#e2e8f0', fontWeight: 600, marginBottom: 8 }}>📋 Log wiki</div>
-      <div style={{ color: '#94a3b8', fontSize: 11, lineHeight: 1.7 }}>
+      <div style={{ color: '#ececf1', fontWeight: 600, marginBottom: 8 }}>Registro della wiki</div>
+      <div style={{ color: '#a9a9b4', fontSize: 11, lineHeight: 1.7 }}>
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{log ?? 'Caricamento…'}</ReactMarkdown>
       </div>
     </div>
@@ -341,8 +341,8 @@ function LogPanel() {
 
 // ── Shared micro-styles ───────────────────────────────────────────────────────
 const panelStyle: React.CSSProperties = {
-  background: '#0d1117',
-  border: '1px solid #1e293b',
+  background: '#1a1a1e',
+  border: '1px solid #2e2e36',
   borderRadius: 10,
   padding: '14px 16px',
   marginBottom: 10,
@@ -350,9 +350,9 @@ const panelStyle: React.CSSProperties = {
 const inputStyle: React.CSSProperties = {
   width: '100%',
   background: '#0a0f1a',
-  border: '1px solid #1e293b',
+  border: '1px solid #2e2e36',
   borderRadius: 6,
-  color: '#e2e8f0',
+  color: '#ececf1',
   fontSize: 12,
   padding: '6px 10px',
   outline: 'none',
@@ -361,7 +361,7 @@ const inputStyle: React.CSSProperties = {
 const btnStyle: React.CSSProperties = {
   marginTop: 8,
   width: '100%',
-  background: '#06b6d4',
+  background: '#338ced',
   border: 'none',
   borderRadius: 6,
   color: '#000',
@@ -373,16 +373,16 @@ const btnStyle: React.CSSProperties = {
 const closeBtnStyle: React.CSSProperties = {
   background: 'none',
   border: 'none',
-  color: '#475569',
+  color: '#8c8c97',
   cursor: 'pointer',
   fontSize: 14,
   padding: 2,
 }
 const tagStyle: React.CSSProperties = {
-  background: '#1e293b',
-  color: '#94a3b8',
+  background: '#2e2e36',
+  color: '#a9a9b4',
   borderRadius: 4,
-  fontSize: 10,
+  fontSize: 11,
   padding: '2px 6px',
 }
 
@@ -464,14 +464,14 @@ export default function WikiGraphPanel({ active }: Props) {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const graph = (ForceGraph3DLib as any)({ controlType: 'orbit' })(el)
-      .backgroundColor('#070a12')
+      .backgroundColor('#121215')
       .showNavInfo(false)
       .width(w || 900)
       .height(h || 600)
       .nodeLabel((n: object) => {
         const node = n as WikiNode
         const cat = CAT_LABEL[node.category] ?? node.category
-        return `<span style="font-size:11px;color:#e2e8f0"><b>${node.title}</b><br/><small style="color:${CAT_COLOR[node.category] ?? '#64748b'}">${cat}</small><br/><small style="color:#64748b">${node.summary.slice(0, 80)}${node.summary.length > 80 ? '…' : ''}</small></span>`
+        return `<span style="font-size:11px;color:#ececf1"><b>${node.title}</b><br/><small style="color:${CAT_COLOR[node.category] ?? '#8c8c97'}">${cat}</small><br/><small style="color:#8c8c97">${node.summary.slice(0, 80)}${node.summary.length > 80 ? '…' : ''}</small></span>`
       })
       .nodeVal((n: object) => {
         const node = n as WikiNode
@@ -486,7 +486,7 @@ export default function WikiGraphPanel({ active }: Props) {
         return nodeColor(node, selectedNodeRef.current)
       })
       .nodeOpacity(0.9)
-      .linkColor(() => '#334155')
+      .linkColor(() => '#8c8c97')
       .linkWidth(1.2)
       .linkLabel((l: object) => {
         const link = l as WikiLink
@@ -584,7 +584,7 @@ export default function WikiGraphPanel({ active }: Props) {
 
   if (!webgl) {
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#070a12', color: '#475569', fontSize: 13 }}>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#121215', color: '#8c8c97', fontSize: 13 }}>
         ⬡ WebGL non disponibile in questo ambiente
       </div>
     )
@@ -593,7 +593,7 @@ export default function WikiGraphPanel({ active }: Props) {
   const cats = ['entities', 'concepts', 'sources', 'syntheses']
 
   return (
-    <div style={{ flex: 1, display: 'flex', height: '100%', background: '#070a12', position: 'relative', overflow: 'hidden' }}>
+    <div style={{ flex: 1, display: 'flex', height: '100%', background: '#121215', position: 'relative', overflow: 'hidden' }}>
 
       {/* 3D Canvas */}
       <div ref={mountRef} style={{ flex: 1, height: '100%' }} />
@@ -608,12 +608,12 @@ export default function WikiGraphPanel({ active }: Props) {
         <div style={{
           background: '#0d111799', backdropFilter: 'blur(8px)',
           borderRadius: 8, padding: '8px 12px',
-          display: 'flex', gap: 16, fontSize: 11, color: '#94a3b8',
+          display: 'flex', gap: 16, fontSize: 11, color: '#a9a9b4',
           pointerEvents: 'none',
         }}>
-          <span>⬡ <b style={{ color: '#e2e8f0' }}>{data.stats.total_pages}</b> pagine</span>
-          <span>⟶ <b style={{ color: '#e2e8f0' }}>{data.stats.total_links}</b> link</span>
-          {loading && <span style={{ color: '#06b6d4' }}>⟳</span>}
+          <span>⬡ <b style={{ color: '#ececf1' }}>{data.stats.total_pages}</b> pagine</span>
+          <span>⟶ <b style={{ color: '#ececf1' }}>{data.stats.total_links}</b> link</span>
+          {loading && <span style={{ color: '#338ced' }}>⟳</span>}
         </div>
 
         {/* Category filters */}
@@ -630,13 +630,13 @@ export default function WikiGraphPanel({ active }: Props) {
               style={{
                 background: 'none', border: 'none', cursor: 'pointer', padding: '2px 6px',
                 borderRadius: 4,
-                color: hiddenCats.has(cat) ? '#334155' : (CAT_COLOR[cat] ?? '#64748b'),
+                color: hiddenCats.has(cat) ? '#8c8c97' : (CAT_COLOR[cat] ?? '#8c8c97'),
                 fontSize: 11, fontWeight: hiddenCats.has(cat) ? 400 : 600,
                 textDecoration: hiddenCats.has(cat) ? 'line-through' : 'none',
               }}
             >
               {CAT_EMOJI[cat]} {CAT_LABEL[cat]}
-              <span style={{ color: '#475569', marginLeft: 4 }}>
+              <span style={{ color: '#8c8c97', marginLeft: 4 }}>
                 {data.stats.by_category[cat] ?? 0}
               </span>
             </button>
@@ -656,23 +656,23 @@ export default function WikiGraphPanel({ active }: Props) {
           onChange={e => setSearch(e.target.value)}
           placeholder="Cerca nodo…"
           style={{
-            background: '#0d1117cc', backdropFilter: 'blur(8px)',
-            border: '1px solid #1e293b', borderRadius: 6,
-            color: '#e2e8f0', fontSize: 12, padding: '6px 10px', outline: 'none', width: 160,
+            background: '#1a1a1ecc', backdropFilter: 'blur(8px)',
+            border: '1px solid #2e2e36', borderRadius: 6,
+            color: '#ececf1', fontSize: 12, padding: '6px 10px', outline: 'none', width: 160,
           }}
         />
         <button onClick={load} style={topBtnStyle} title="Ricarica">↺</button>
-        <button onClick={() => setSideMode(m => m === 'ingest' ? null : 'ingest')} style={{ ...topBtnStyle, background: sideMode === 'ingest' ? '#f59e0b22' : undefined, color: '#f59e0b' }} title="Ingesta">📥</button>
-        <button onClick={() => setSideMode(m => m === 'query' ? null : 'query')} style={{ ...topBtnStyle, background: sideMode === 'query' ? '#06b6d422' : undefined }} title="Query">🔍</button>
-        <button onClick={() => setSideMode(m => m === 'log' ? null : 'log')} style={{ ...topBtnStyle, background: sideMode === 'log' ? '#a78bfa22' : undefined, color: '#a78bfa' }} title="Log">📋</button>
+        <button onClick={() => setSideMode(m => m === 'ingest' ? null : 'ingest')} style={{ ...topBtnStyle, ...(sideMode === 'ingest' && { borderColor: '#338ced' }) }}>Aggiungi</button>
+        <button onClick={() => setSideMode(m => m === 'query' ? null : 'query')} style={{ ...topBtnStyle, ...(sideMode === 'query' && { borderColor: '#338ced' }) }}>Chiedi</button>
+        <button onClick={() => setSideMode(m => m === 'log' ? null : 'log')} style={{ ...topBtnStyle, ...(sideMode === 'log' && { borderColor: '#338ced' }) }}>Registro</button>
       </div>
 
       {/* Right sidebar panel */}
       {sideMode && (
         <div style={{
           position: 'absolute', top: 0, right: 0, bottom: 0, width: 320,
-          background: '#090e18ee', backdropFilter: 'blur(12px)',
-          borderLeft: '1px solid #1e293b',
+          background: '#1a1a1ef2', backdropFilter: 'blur(12px)',
+          borderLeft: '1px solid #2e2e36',
           overflowY: 'auto', padding: 14,
           display: 'flex', flexDirection: 'column', gap: 0,
         }}>
@@ -704,11 +704,11 @@ export default function WikiGraphPanel({ active }: Props) {
       {!loading && data.nodes.length === 0 && (
         <div style={{
           position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-          textAlign: 'center', color: '#334155', pointerEvents: 'none',
+          textAlign: 'center', color: '#8c8c97', pointerEvents: 'none',
         }}>
           <div style={{ fontSize: 36, marginBottom: 12 }}>⬡</div>
-          <div style={{ fontSize: 14, color: '#475569' }}>La wiki è vuota.</div>
-          <div style={{ fontSize: 12, marginTop: 6 }}>Ingesta una sorgente per popolare il grafo.</div>
+          <div style={{ fontSize: 14, color: '#8c8c97' }}>La wiki è vuota.</div>
+          <div style={{ fontSize: 12, marginTop: 6 }}>Aggiungi un documento con il pulsante in alto a destra.</div>
         </div>
       )}
     </div>
@@ -716,12 +716,12 @@ export default function WikiGraphPanel({ active }: Props) {
 }
 
 const topBtnStyle: React.CSSProperties = {
-  background: '#0d1117cc',
+  background: '#1a1a1ecc',
   backdropFilter: 'blur(8px)',
-  border: '1px solid #1e293b',
+  border: '1px solid #2e2e36',
   borderRadius: 6,
-  color: '#94a3b8',
-  fontSize: 14,
+  color: '#a9a9b4',
+  fontSize: 13,
   padding: '5px 9px',
   cursor: 'pointer',
 }

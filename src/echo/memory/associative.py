@@ -218,7 +218,7 @@ If no meaningful connection exists, set connected=false."""
                     )
 
             except Exception as exc:  # noqa: BLE001
-                logger.debug("Cross-pollination pair failed: %s", exc)
+                logger.warning("Cross-pollination pair failed: %s", exc)
 
         if associations:
             # Store a synthesis of found connections as semantic memory
@@ -238,7 +238,7 @@ If no meaningful connection exists, set connected=false."""
                     salience=0.7,
                 )
             except Exception:  # noqa: BLE001
-                pass
+                logger.warning("Ignored a failure in cross_pollinate", exc_info=True)
 
         logger.info("Cross-pollination: %d associations found", len(associations))
         return associations

@@ -1,15 +1,66 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   fetchState, fetchHistory, fetchGraph, fetchMemories, fetchDreams, fetchHeartbeat,
-  fetchVectorStatus, fetchSemanticMemories, fetchPipelineTrace, fetchChunks,
+  fetchVectorStatus, fetchSemanticMemories, fetchPipelineTrace, fetchChunks, fetchMetrics, fetchLLMHealth,
   getCuriosityProfile, getCuriosityFindings,
-  type StateResponse, type HistoryPoint, type GraphResponse, type MemoryItem,
+  type StateResponse, type HistoryPoint, type GraphResponse, type MemoryItem, type MetricsResponse, type LLMHealth,
   type DreamEntry, type HeartbeatStatus, type VectorStoreStatus, type PipelineTrace,
   type ChunksResponse, type InterestProfile, type StimulusItem,
 } from './api'
 
 // Polling interval for live data
 const POLL_MS = 3000
+
+/** Run *fn* now and every *ms* while the page is visible and *enabled* is true. */
+export function usePoll(fn: () => void, ms: number, enabled = true) {
+  useEffect(() => {
+    if (!enabled) return
+    const tick = () => { if (!document.hidden) fn() }
+    fn()
+    const id = setInterval(tick, ms)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [fn, ms, enabled])
+}
+
+/** KPIs of the last *days*; keeps the old numbers on screen while reloading. */
+export function useMetrics(days: number) {
+  const [metrics, setMetrics] = useState<MetricsResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const latest = useRef(days)
+  latest.current = days
+
+  const refresh = useCallback(async () => {
+    try {
+      const m = await fetchMetrics(days)
+      if (latest.current !== days) return // the period changed meanwhile
+      setMetrics(m)
+      setError(null)
+    } catch (e) {
+      if (latest.current === days) setError(String(e))
+    }
+  }, [days])
+
+  usePoll(refresh, 10_000)
+  return { metrics, error, refresh }
+}
+
+/** Whether the model answers. Checked rarely: each check is a real request. */
+export function useLLMHealth() {
+  const [health, setHealth] = useState<LLMHealth | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  const refresh = useCallback(async () => {
+    setChecking(true)
+    try { setHealth(await fetchLLMHealth()) } catch { setHealth(null) } finally { setChecking(false) }
+  }, [])
+
+  usePoll(refresh, 5 * 60_000)
+  return { health, checking, refresh }
+}
 
 export function useEchoState() {
   const [state, setState] = useState<StateResponse | null>(null)
@@ -25,42 +76,18 @@ export function useEchoState() {
     }
   }, [])
 
-  useEffect(() => {
-    refresh()
-    const id = setInterval(refresh, POLL_MS)
-    return () => clearInterval(id)
-  }, [refresh])
-
+  usePoll(refresh, POLL_MS)
   return { state, error, refresh }
 }
 
 export function useHistory(limit = 60) {
   const [history, setHistory] = useState<HistoryPoint[]>([])
 
-  useEffect(() => {
-    const load = async () => {
-      try { setHistory(await fetchHistory(limit)) } catch { /* ignore */ }
-    }
-    load()
-    const id = setInterval(load, POLL_MS * 2)
-    return () => clearInterval(id)
+  const load = useCallback(async () => {
+    try { setHistory(await fetchHistory(limit)) } catch { /* the header already says it is offline */ }
   }, [limit])
 
-  return history
-}
-
-export function useAnalyticsHistory(limit = 200) {
-  const [history, setHistory] = useState<HistoryPoint[]>([])
-
-  useEffect(() => {
-    const load = async () => {
-      try { setHistory(await fetchHistory(limit)) } catch { /* ignore */ }
-    }
-    load()
-    const id = setInterval(load, 8000)
-    return () => clearInterval(id)
-  }, [limit])
-
+  usePoll(load, 8000)
   return history
 }
 
@@ -106,12 +133,7 @@ export function useMemories(limit = 50) {
     } catch { /* ignore */ }
   }, [limit])
 
-  useEffect(() => {
-    load()
-    const id = setInterval(load, POLL_MS)
-    return () => clearInterval(id)
-  }, [load])
-
+  usePoll(load, POLL_MS)
   return { memories, total, refresh: load }
 }
 
@@ -250,4 +272,22 @@ export function useCuriosityProfile(active: boolean) {
   }, [active, refresh])
 
   return { profile, findings, loading, refresh }
+}
+
+/** Load something now, then again every *everyMs* while the page is open. */
+export function usePolled<T>(load: () => Promise<T>, everyMs: number) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState(false)
+
+  const refresh = useCallback(async () => {
+    try { setData(await load()); setError(false) } catch { setError(true) }
+  }, [load])
+
+  useEffect(() => {
+    refresh()
+    const id = setInterval(refresh, everyMs)
+    return () => clearInterval(id)
+  }, [refresh, everyMs])
+
+  return { data, error, refresh }
 }

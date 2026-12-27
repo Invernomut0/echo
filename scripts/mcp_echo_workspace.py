@@ -7,7 +7,7 @@ Tools:
   echo_edit_file(path, old, new)     — find-and-replace in a file (first occurrence)
   echo_append_file(path, content)    — append text to end of file
   echo_list_files(directory?, glob?) — list files matching a glob pattern
-  echo_git(command)                  — run a git command (add/commit/push/status/diff/log)
+  echo_git(command)                  — inspect the repo with git (status/diff/log/show)
   echo_validate_python(path)         — check if a .py file parses correctly
 
 All paths are relative to the ECHO repo root (/root/echo or wherever the repo lives).
@@ -33,19 +33,65 @@ _WRITE_FORBIDDEN = {
 }
 
 
+# Reading these would put secrets or private data into the model's context.
+_READ_FORBIDDEN = (".git", "data/sqlite", "data/chroma")
+# Without self-modification ECHO may keep notes but not touch its own code.
+_SELF_MODIFICATION = os.environ.get("ECHO_SELF_MODIFICATION_ENABLED", "").lower() == "true"
+_ALWAYS_WRITABLE = "notes"
+_GIT_READ_ONLY = {"status", "diff", "log", "show"}
+
+
+def _is_under(rel: str, parent: str) -> bool:
+    return rel == parent or rel.startswith(parent + "/")
+
+
 def _safe_path(rel: str) -> Path | str:
     """Resolve rel path to absolute inside repo. Returns error string on failure."""
     p = (_REPO_ROOT / rel.lstrip("/")).resolve()
-    if not str(p).startswith(str(_REPO_ROOT)):
+    if not p.is_relative_to(_REPO_ROOT):
         return f"Error: path '{rel}' is outside the ECHO repo"
     return p
 
 
+def _is_secret(rel: str) -> bool:
+    name = Path(rel).name
+    return name.startswith(".env") and name != ".env.example"
+
+
+def _check_read_allowed(p: Path) -> str | None:
+    rel = p.relative_to(_REPO_ROOT).as_posix()
+    if _is_secret(rel) or any(_is_under(rel, f) for f in _READ_FORBIDDEN):
+        return f"Error: '{rel}' is private and cannot be read"
+    return None
+
+
 def _check_write_allowed(rel: str) -> str | None:
-    """Return error string if write is forbidden, else None."""
-    for forbidden in _WRITE_FORBIDDEN:
-        if rel == forbidden or rel.startswith(forbidden + "/") or rel.startswith(forbidden):
-            return f"Error: '{rel}' is protected and cannot be modified"
+    """Return error string if write is forbidden, else None.
+
+    Matches the resolved path: "./.env" and "notes/../.env" name the same file.
+    """
+    p = _safe_path(rel)
+    if isinstance(p, str):
+        return p
+    real = p.relative_to(_REPO_ROOT).as_posix()
+    if _is_secret(real) or _is_under(real, ".git") or any(
+        _is_under(real, f) for f in _WRITE_FORBIDDEN
+    ):
+        return f"Error: '{rel}' is protected and cannot be modified"
+    if not _SELF_MODIFICATION and not _is_under(real, _ALWAYS_WRITABLE):
+        return (
+            f"Error: self-modification is disabled, so only {_ALWAYS_WRITABLE}/ is writable. "
+            "Tell the user what you would change instead."
+        )
+    return None
+
+
+def _check_git_allowed(args: list[str]) -> str | None:
+    """Only inspection: commits go through the self-modification engine's branches."""
+    if not args or args[0] not in _GIT_READ_ONLY:
+        return f"Error: only read-only git commands are allowed: {', '.join(sorted(_GIT_READ_ONLY))}"
+    if any(a.startswith(("--output", "--ext-diff", "--textconv", "--no-index")) for a in args):
+        return "Error: this git option is not allowed"
     return None
 
 
@@ -157,7 +203,7 @@ def main() -> None:
             ),
             types.Tool(
                 name="echo_git",
-                description="Run a git command in the ECHO repo. Examples: 'status', 'add src/echo/file.py', 'commit -m \"msg\"', 'push', 'diff HEAD~1', 'log --oneline -5'.",
+                description="Inspect the ECHO repo with git. Read-only: status, diff, log, show. Examples: 'status', 'diff HEAD~1', 'log --oneline -5'.",
                 inputSchema={
                     "type": "object",
                     "properties": {"command": {"type": "string", "description": "Git subcommand + args (without 'git' prefix)"}},
@@ -184,6 +230,9 @@ def main() -> None:
             p = _safe_path(arguments["path"])
             if isinstance(p, str):
                 return text(p)
+            err = _check_read_allowed(p)
+            if err:
+                return text(err)
             if not p.exists():
                 return text(f"Error: file not found: {arguments['path']}")
             try:
@@ -252,38 +301,28 @@ def main() -> None:
                 if not p.is_file():
                     continue
                 rel = str(p.relative_to(_REPO_ROOT))
-                if any(s in rel for s in skip):
+                if any(s in rel for s in skip) or _is_secret(rel) or _is_under(rel, ".git"):
                     continue
                 results.append(rel)
             return text("\n".join(results[:200]) or "(no files found)")
 
         elif name == "echo_git":
             import shlex
-            cmd = arguments["command"].strip()
-            # Safety: block destructive forced operations
-            blocked = ["push --force", "push -f", "reset --hard", "clean -f", "branch -D"]
-            for b in blocked:
-                if b in cmd:
-                    return text(f"Error: blocked git command: '{b}'")
-
-            def _run_git(subcmd: str) -> subprocess.CompletedProcess:
-                return subprocess.run(
-                    ["git"] + shlex.split(subcmd),
+            try:
+                args = shlex.split(arguments["command"])
+            except ValueError as e:
+                return text(f"Error: {e}")
+            err = _check_git_allowed(args)
+            if err:
+                return text(err)
+            try:
+                result = subprocess.run(
+                    ["git", "--no-pager", *args],
                     cwd=str(_REPO_ROOT),
                     capture_output=True,
                     text=True,
                     timeout=60,
                 )
-
-            try:
-                # Before push: pull --rebase to avoid rejected non-fast-forward
-                if cmd.startswith("push"):
-                    pull = _run_git("pull --rebase")
-                    if pull.returncode != 0:
-                        return text(
-                            f"Error: pull --rebase failed before push:\n{(pull.stdout + pull.stderr).strip()}"
-                        )
-                result = _run_git(cmd)
                 out = result.stdout + result.stderr
                 return text(out.strip() or f"(exit code {result.returncode})")
             except subprocess.TimeoutExpired:

@@ -576,7 +576,7 @@ class TelegramBotBridge:
             )
         try:
             history = list(self._buffer_for(chat_id))
-            record = await pipeline.interact(text, history=history)
+            record = await pipeline.interact(text, history=history, source="telegram")
             assistant_response = self._strip_user_echo_from_response(
                 record.assistant_response,
                 text,

@@ -156,7 +156,7 @@ class StimulusQueue:
             from echo.curiosity.interest_profile import interest_profile  # noqa: PLC0415
             await interest_profile.record_feedback(topic, delta)
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Feedback propagation failed: %s", exc)
+            logger.warning("Feedback propagation failed: %s", exc)
 
     async def clear_stale(self, max_age_hours: int = 48) -> int:
         """Delete presented or old items; return count deleted."""

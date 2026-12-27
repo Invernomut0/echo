@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
+import { apiFetch } from '../api'
 
 const API = '/api/consolidation'
 
 async function fetchSelfGrowth(): Promise<string> {
-  const res = await fetch(`${API}/self-growth`)
+  const res = await apiFetch(`${API}/self-growth`)
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
   return data.content as string
@@ -12,14 +13,14 @@ async function fetchSelfGrowth(): Promise<string> {
 interface NoteItem { name: string; date: string; title: string }
 
 async function fetchNotesList(): Promise<NoteItem[]> {
-  const res = await fetch(`${API}/notes`)
+  const res = await apiFetch(`${API}/notes`)
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
   return data.notes as NoteItem[]
 }
 
 async function fetchNote(name: string): Promise<string> {
-  const res = await fetch(`${API}/notes/${encodeURIComponent(name)}`)
+  const res = await apiFetch(`${API}/notes/${encodeURIComponent(name)}`)
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
   return data.content as string
@@ -120,7 +121,7 @@ export default function SelfGrowthPanel() {
     try {
       const text = await fetchSelfGrowth()
       setContent(text)
-      setLastUpdated(new Date().toLocaleTimeString())
+      setLastUpdated(new Date().toLocaleTimeString('it-IT'))
     } catch (e) {
       setError(String(e))
     } finally {
@@ -166,24 +167,24 @@ export default function SelfGrowthPanel() {
       <div className="echo-md-header">
         <div className="echo-md-title-row">
           <span className="echo-md-title">self_growth.md</span>
-          <span className="echo-md-subtitle">ECHO's autonomous growth &amp; development journal</span>
+          <span className="echo-md-subtitle">appunti che ECHO scrive sul proprio sviluppo</span>
         </div>
         <div className="echo-md-actions">
           {lastUpdated && (
-            <span className="echo-md-timestamp">fetched {lastUpdated}</span>
+            <span className="echo-md-timestamp">letto alle {lastUpdated}</span>
           )}
           <button
             className={`echo-md-btn${rawMode ? ' active' : ''}`}
             onClick={() => setRawMode(r => !r)}
-            title="Toggle raw markdown"
+            title="Mostra il testo senza formattazione"
           >
-            {rawMode ? 'Rendered' : 'Raw'}
+            {rawMode ? 'Formattato' : 'Testo'}
           </button>
           <button
             className="echo-md-btn"
             onClick={load}
             disabled={loading}
-            title="Reload file"
+            title="Ricarica"
           >
             {loading ? '…' : '↻'}
           </button>
@@ -198,7 +199,7 @@ export default function SelfGrowthPanel() {
       {/* Content */}
       <div className="echo-md-body">
         {loading && !content ? (
-          <div className="echo-md-loading">Loading…</div>
+          <div className="echo-md-loading">Caricamento…</div>
         ) : content ? (
           rawMode ? (
             <pre className="echo-md-raw">{content}</pre>
@@ -218,14 +219,14 @@ export default function SelfGrowthPanel() {
         >
           <span className="echo-notes-toggle-icon">{notesExpanded ? '▾' : '▸'}</span>
           <span className="echo-notes-toggle-label">
-            Change notes ({notes.length})
+            Note sulle modifiche ({notes.length})
           </span>
         </button>
 
         {notesExpanded && (
           <div className="echo-notes-list">
             {notes.length === 0 ? (
-              <div className="echo-notes-empty">No notes found.</div>
+              <div className="echo-notes-empty">Nessuna nota.</div>
             ) : (
               notes.map(n => (
                 <div key={n.name} className="echo-note-item">
@@ -239,7 +240,7 @@ export default function SelfGrowthPanel() {
                   </button>
                   {selectedNote === n.name && (
                     <div className="echo-note-body">
-                      {noteLoading && <div className="echo-md-loading">Loading…</div>}
+                      {noteLoading && <div className="echo-md-loading">Caricamento…</div>}
                       {noteError && <div className="echo-md-error">{noteError}</div>}
                       {noteContent && (
                         <div className="echo-md-rendered echo-note-content">

@@ -274,7 +274,7 @@ class CuriosityEngine:
             primaries = await interest_profile.primary_interests(n=3)
             interest_seeds = [p["topic"] for p in primaries]
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Interest profile unavailable: %s", exc)
+            logger.warning("Interest profile unavailable: %s", exc)
 
         combined = memory_topics + [s for s in interest_seeds if s not in memory_topics]
         topics = [str(t).strip() for t in combined[:settings.curiosity_max_topics] if t]
@@ -607,18 +607,20 @@ Respond ONLY with valid JSON:
                 file_content = action_plan.get("file_content")
                 if file_path and file_content:
                     try:
-                        from echo.mcp.client import mcp_manager  # noqa: PLC0415
+                        from echo.mcp import mcp_manager  # noqa: PLC0415
                         result_text = await mcp_manager.call_tool(
-                            "echo_workspace__echo_write_file",
+                            "echo-workspace__echo_write_file",
                             {"path": file_path, "content": file_content},
                         )
                         await goal_store.add_action(
                             goal["id"],
                             description=f"Wrote file {file_path}",
                             result=str(result_text)[:400],
-                            status="done",
+                            status=(
+                                "failed" if result_text.startswith(("Error", "[MCP")) else "done"
+                            ),
                         )
-                        logger.info("[Goals] File action completed: wrote %s", file_path)
+                        logger.info("[Goals] File action on %s: %.100s", file_path, result_text)
                     except Exception as exc:  # noqa: BLE001
                         logger.warning("[Goals] File action failed for %s: %s", file_path, exc)
                     continue
@@ -857,7 +859,7 @@ Respond ONLY with valid JSON:
                         else:
                             topics = await self._extract_topics(recent_memories)
                 except Exception as exc:  # noqa: BLE001
-                    logger.debug("ZPD cycle fallback: %s", exc)
+                    logger.warning("ZPD cycle fallback: %s", exc)
                     topics = await self._extract_topics(recent_memories)
             else:
                 topics = await self._extract_topics(recent_memories)
@@ -1057,7 +1059,7 @@ Respond ONLY with valid JSON:
                     )
                     enqueued += 1
             except Exception as exc:  # noqa: BLE001
-                logger.debug("Stimulus enqueue failed: %s", exc)
+                logger.warning("Stimulus enqueue failed: %s", exc)
 
             # 7. Increment cycle counter + record memory snapshot
             _cycle_counter += 1

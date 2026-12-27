@@ -9,24 +9,25 @@
 
 import { usePipelineTrace } from '../hooks'
 import type { PipelineTrace, PipelineWorkspaceItem } from '../api'
+import { DRIVE_COLORS, DRIVE_LABELS } from '../lib/theme'
 
 // ── Design tokens (match CSS vars) ──────────────────────────────────────────
 const CLR = {
-  retrieval:       '#22d3ee',  // cyan
-  prediction:      '#a78bfa',  // violet
-  learning:        '#fbbf24',  // amber
-  personalization: '#34d399',  // emerald
-  workspace:       '#60a5fa',  // blue
-  postprocess:     '#fb7185',  // rose
-  slate:           '#64748b',
+  retrieval:       '#338ced',  // cyan
+  prediction:      '#9887ef',  // violet
+  learning:        '#d28e05',  // amber
+  personalization: '#00a888',  // emerald
+  workspace:       '#338ced',  // blue
+  postprocess:     '#eb6263',  // rose
+  slate:           '#8c8c97',
 }
 
 // Source badge colour map (workspace items)
 const SOURCE_CLR: Record<string, string> = {
-  archivist:  '#22d3ee',
-  self_model: '#a78bfa',
-  learning:   '#fbbf24',
-  pipeline:   '#60a5fa',
+  archivist:  '#338ced',
+  self_model: '#9887ef',
+  learning:   '#d28e05',
+  pipeline:   '#338ced',
 }
 function sourceColor(s: string) { return SOURCE_CLR[s] ?? CLR.slate }
 
@@ -53,24 +54,22 @@ interface PhaseCardProps {
 function PhaseCard({ color, label, icon, badge, badgeClr, loading, durationMs, children }: PhaseCardProps) {
   return (
     <div style={{
-      background:    rgb(color, 0.04),
-      border:        `1px solid ${rgb(color, 0.18)}`,
-      borderLeft:    `3px solid ${color}`,
+      background:    'var(--bg-card)',
+      border:        '1px solid var(--border)',
       borderRadius:  10,
       padding:       '13px 16px',
       marginBottom:  10,
     }}>
       {/* header row */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
-        <span style={{ fontSize: 14 }}>{icon}</span>
+        <span style={{ fontSize: 14, color }} aria-hidden>{icon}</span>
         <span style={{
-          fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em',
-          textTransform: 'uppercase', color,
+          fontSize: 14, fontWeight: 600,
         }}>{label}</span>
 
         {badge && (
           <span style={{
-            fontSize: 10, padding: '1px 7px', borderRadius: 20,
+            fontSize: 11, padding: '1px 7px', borderRadius: 20,
             background: rgb(badgeClr ?? color, 0.18),
             color: badgeClr ?? color,
             border: `1px solid ${rgb(badgeClr ?? color, 0.35)}`,
@@ -81,7 +80,7 @@ function PhaseCard({ color, label, icon, badge, badgeClr, loading, durationMs, c
         {durationMs !== undefined && (
           <span style={{
             marginLeft: badge ? 6 : 'auto',
-            fontSize: 10, color: '#4b5563',
+            fontSize: 11, color: '#8c8c97',
             fontVariantNumeric: 'tabular-nums',
           }}>{durationMs} ms</span>
         )}
@@ -93,7 +92,7 @@ function PhaseCard({ color, label, icon, badge, badgeClr, loading, durationMs, c
               background: color, opacity: 0.9,
               animation: 'ppPulse 1.2s ease-in-out infinite',
             }} />
-            <span style={{ fontSize: 10, color: '#64748b' }}>processing…</span>
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>in corso…</span>
           </span>
         )}
       </div>
@@ -110,15 +109,14 @@ function Bar({ label, value, color, pct = true }: BarProps) {
   return (
     <div style={{ marginBottom: 7 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-        <span style={{ fontSize: 11, color: '#8888aa' }}>{label}</span>
-        <span style={{ fontSize: 11, color: '#c0c0d8', fontVariantNumeric: 'tabular-nums' }}>{display}</span>
+        <span style={{ fontSize: 11, color: '#a9a9b4' }}>{label}</span>
+        <span style={{ fontSize: 11, color: '#ececf1', fontVariantNumeric: 'tabular-nums' }}>{display}</span>
       </div>
       <div style={{ height: 4, background: 'rgba(255,255,255,0.05)', borderRadius: 2 }}>
         <div style={{
           width: `${width}%`, height: '100%',
           background: color, borderRadius: 2,
           transition: 'width 0.5s cubic-bezier(.4,0,.2,1)',
-          boxShadow: `0 0 6px ${rgb(color, 0.4)}`,
         }} />
       </div>
     </div>
@@ -129,7 +127,7 @@ function Bar({ label, value, color, pct = true }: BarProps) {
 function Chip({ text, color }: { text: string; color: string }) {
   return (
     <span style={{
-      display: 'inline-block', fontSize: 10.5, padding: '2px 8px', borderRadius: 20,
+      display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 20,
       background: rgb(color, 0.14), color,
       border: `1px solid ${rgb(color, 0.30)}`,
       marginRight: 5, marginBottom: 4,
@@ -142,7 +140,7 @@ function SourceBadge({ source }: { source: string }) {
   const c = sourceColor(source)
   return (
     <span style={{
-      fontSize: 10, padding: '1px 6px', borderRadius: 4, flexShrink: 0,
+      fontSize: 11, padding: '1px 6px', borderRadius: 4, flexShrink: 0,
       background: rgb(c, 0.18), color: c, border: `1px solid ${rgb(c, 0.30)}`,
       fontFamily: 'monospace',
     }}>{source}</span>
@@ -158,7 +156,7 @@ function Divider() {
 function Snippet({ text }: { text: string }) {
   return (
     <p style={{
-      fontSize: 11, color: '#7a7a9a', margin: '3px 0',
+      fontSize: 11, color: '#8c8c97', margin: '3px 0',
       whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
     }}>"{text}"</p>
   )
@@ -170,29 +168,29 @@ function RetrievalSection({ trace }: { trace: PipelineTrace }) {
   const { episodic_count, semantic_count, episodic_snippets, semantic_snippets } = trace.retrieval
   const total = episodic_count + semantic_count
   return (
-    <PhaseCard color={CLR.retrieval} label="Retrieval" icon="◈"
+    <PhaseCard color={CLR.retrieval} label="Ricordi recuperati" icon="◈"
       durationMs={trace.step_times?.retrieval_ms ?? undefined}
     >
       <div style={{ display: 'flex', gap: 10, marginBottom: 8 }}>
-        <StatPill label="Episodic" value={episodic_count} color={CLR.retrieval} />
-        <StatPill label="Semantic" value={semantic_count} color={CLR.prediction} />
-        <StatPill label="Total"    value={total}          color={CLR.slate} />
+        <StatPill label="Episodi" value={episodic_count} color={CLR.retrieval} />
+        <StatPill label="Conoscenze" value={semantic_count} color={CLR.prediction} />
+        <StatPill label="Totale"    value={total}          color={CLR.slate} />
       </div>
       {episodic_snippets.length > 0 && (
         <>
-          <span style={{ fontSize: 10, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Episodic</span>
+          <span style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Episodi</span>
           {episodic_snippets.map((s, i) => <Snippet key={i} text={s} />)}
         </>
       )}
       {semantic_snippets.length > 0 && (
         <>
           <Divider />
-          <span style={{ fontSize: 10, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Semantic</span>
+          <span style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Conoscenze</span>
           {semantic_snippets.map((s, i) => <Snippet key={i} text={s} />)}
         </>
       )}
       {total === 0 && (
-        <p style={{ fontSize: 11, color: '#44445a', fontStyle: 'italic' }}>No memories retrieved</p>
+        <p style={{ fontSize: 11, color: '#8c8c97', fontStyle: 'italic' }}>Nessun ricordo pertinente</p>
       )}
     </PhaseCard>
   )
@@ -206,7 +204,7 @@ function StatPill({ label, value, color }: { label: string; value: number; color
       border: '1px solid rgba(255,255,255,0.05)',
     }}>
       <div style={{ fontSize: 16, fontWeight: 700, color, lineHeight: 1.1 }}>{value}</div>
-      <div style={{ fontSize: 9.5, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.07em', marginTop: 1 }}>{label}</div>
+      <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.07em', marginTop: 1 }}>{label}</div>
     </div>
   )
 }
@@ -214,17 +212,17 @@ function StatPill({ label, value, color }: { label: string; value: number; color
 function SelfPredictionSection({ trace }: { trace: PipelineTrace }) {
   const text = trace.self_prediction
   return (
-    <PhaseCard color={CLR.prediction} label="Self-Prediction" icon="◎">
+    <PhaseCard color={CLR.prediction} label="Previsione di sé" icon="◎">
       {text
         ? (
           <p style={{
-            fontSize: 12, color: '#c4b5fd', lineHeight: 1.6,
+            fontSize: 12, color: '#9887ef', lineHeight: 1.6,
             background: rgb(CLR.prediction, 0.07), borderRadius: 6,
             padding: '8px 10px', margin: 0,
             borderLeft: `2px solid ${rgb(CLR.prediction, 0.4)}`,
           }}>{text}</p>
         )
-        : <p style={{ fontSize: 11, color: '#44445a', fontStyle: 'italic' }}>No prediction generated</p>
+        : <p style={{ fontSize: 11, color: '#8c8c97', fontStyle: 'italic' }}>Nessuna previsione in questo messaggio</p>
       }
     </PhaseCard>
   )
@@ -235,22 +233,22 @@ function LearningSection({ trace }: { trace: PipelineTrace }) {
   const notable = lp.is_notable
   return (
     <PhaseCard
-      color={CLR.learning} label="Learning Engine" icon="◇"
-      badge={notable ? '★ NOTABLE' : undefined}
+      color={CLR.learning} label="Apprendimento" icon="◇"
+      badge={notable ? 'da ricordare' : undefined}
       badgeClr={CLR.learning}
     >
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-        <Bar label="Curiosity spike"   value={lp.curiosity_spike_prob}       color={CLR.learning} />
-        <Bar label="Identity drift risk" value={lp.identity_drift_risk}      color={CLR.postprocess} />
-        <Bar label="Consolidation urgency" value={lp.consolidation_urgency}  color={CLR.prediction} />
-        <Bar label="Valence forecast"  value={(lp.emotional_valence_forecast + 1) / 2} color={CLR.retrieval} />
+        <Bar label="Picco di curiosità"   value={lp.curiosity_spike_prob}       color={CLR.learning} />
+        <Bar label="Rischio di deriva" value={lp.identity_drift_risk}      color={CLR.postprocess} />
+        <Bar label="Urgenza di consolidare" value={lp.consolidation_urgency}  color={CLR.prediction} />
+        <Bar label="Umore previsto"  value={(lp.emotional_valence_forecast + 1) / 2} color={CLR.retrieval} />
       </div>
 
       {lp.workspace_items.length > 0 && (
         <>
           <Divider />
-          <span style={{ fontSize: 10, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-            Injected priors ({lp.workspace_items.length})
+          <span style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Indicazioni apprese ({lp.workspace_items.length})
           </span>
           <div style={{ marginTop: 5, display: 'flex', flexDirection: 'column', gap: 4 }}>
             {lp.workspace_items.map(([content, sal], i) => (
@@ -258,11 +256,11 @@ function LearningSection({ trace }: { trace: PipelineTrace }) {
                 <div style={{ flex: 1, height: 3, background: 'rgba(255,255,255,0.04)', borderRadius: 2 }}>
                   <div style={{ width: `${Math.round(sal * 100)}%`, height: '100%', background: CLR.learning, borderRadius: 2 }} />
                 </div>
-                <span style={{ fontSize: 10, color: '#7a7a9a', flex: 5,
+                <span style={{ fontSize: 11, color: '#8c8c97', flex: 5,
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {content}
                 </span>
-                <span style={{ fontSize: 10, color: CLR.learning, minWidth: 28, textAlign: 'right' }}>
+                <span style={{ fontSize: 11, color: CLR.learning, minWidth: 28, textAlign: 'right' }}>
                   {sal.toFixed(2)}
                 </span>
               </div>
@@ -277,17 +275,17 @@ function LearningSection({ trace }: { trace: PipelineTrace }) {
 function PersonalizationSection({ trace }: { trace: PipelineTrace }) {
   const p = trace.personalization
   return (
-    <PhaseCard color={CLR.personalization} label="Personalization" icon="⬡"
-      badge={`${p.n_observations} obs`} badgeClr={CLR.slate}>
+    <PhaseCard color={CLR.personalization} label="Adattamento a te" icon="⬡"
+      badge={`${p.n_observations} messaggi osservati`} badgeClr={CLR.slate}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-        <Bar label="Verbosity"      value={p.verbosity}       color={CLR.personalization} />
-        <Bar label="Topic depth"    value={p.topic_depth}     color={CLR.retrieval} />
-        <Bar label="Recall freq."   value={p.recall_frequency} color={CLR.prediction} />
+        <Bar label="Lunghezza"      value={p.verbosity}       color={CLR.personalization} />
+        <Bar label="Profondità"    value={p.topic_depth}     color={CLR.retrieval} />
+        <Bar label="Uso dei ricordi"   value={p.recall_frequency} color={CLR.prediction} />
       </div>
       {p.style_hint && (
         <>
           <Divider />
-          <p style={{ fontSize: 11, color: '#6ee7b7', fontStyle: 'italic', margin: 0 }}>
+          <p style={{ fontSize: 11, color: '#0aac23', fontStyle: 'italic', margin: 0 }}>
             {p.style_hint}
           </p>
         </>
@@ -300,10 +298,10 @@ function WorkspaceSection({ trace }: { trace: PipelineTrace }) {
   const items = trace.workspace_items
   const sorted = [...items].sort((a, b) => b.competition_score - a.competition_score)
   return (
-    <PhaseCard color={CLR.workspace} label="Global Workspace" icon="⬣"
-      badge={`${items.length} items`} badgeClr={CLR.workspace}>
+    <PhaseCard color={CLR.workspace} label="Attenzione" icon="⬣"
+      badge={`${items.length} elementi`} badgeClr={CLR.workspace}>
       {sorted.length === 0 && (
-        <p style={{ fontSize: 11, color: '#44445a', fontStyle: 'italic' }}>Workspace empty</p>
+        <p style={{ fontSize: 11, color: '#8c8c97', fontStyle: 'italic' }}>Nulla in primo piano</p>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
         {sorted.map((item, i) => <WorkspaceItemRow key={i} item={item} />)}
@@ -324,7 +322,7 @@ function WorkspaceItemRow({ item }: { item: PipelineWorkspaceItem }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
         <SourceBadge source={item.source} />
         <span style={{
-          fontSize: 11, color: '#9090b0',
+          fontSize: 11, color: '#a9a9b4',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
         }}>{item.content}</span>
       </div>
@@ -332,8 +330,8 @@ function WorkspaceItemRow({ item }: { item: PipelineWorkspaceItem }) {
         {/* competition score bar */}
         <div style={{ flex: 3 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-            <span style={{ fontSize: 9.5, color: '#44445a' }}>competition</span>
-            <span style={{ fontSize: 9.5, color: '#7070a0' }}>{compPct}%</span>
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>priorità</span>
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>{compPct}%</span>
           </div>
           <div style={{ height: 3, background: 'rgba(255,255,255,0.05)', borderRadius: 2 }}>
             <div style={{
@@ -345,8 +343,8 @@ function WorkspaceItemRow({ item }: { item: PipelineWorkspaceItem }) {
         {/* salience mini */}
         <div style={{ flex: 2 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-            <span style={{ fontSize: 9.5, color: '#44445a' }}>salience</span>
-            <span style={{ fontSize: 9.5, color: '#7070a0' }}>{salPct}%</span>
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>importanza</span>
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>{salPct}%</span>
           </div>
           <div style={{ height: 3, background: 'rgba(255,255,255,0.05)', borderRadius: 2 }}>
             <div style={{
@@ -366,14 +364,14 @@ function PostProcessSection({ trace }: { trace: PipelineTrace }) {
   const err  = trace.prediction_error
 
   return (
-    <PhaseCard color={CLR.postprocess} label="Post-Process" icon="◈"
+    <PhaseCard color={CLR.postprocess} label="Dopo la risposta" icon="◈"
       loading={!done}
-      badge={done ? 'complete' : undefined}
+      badge={done ? 'conclusa' : undefined}
       badgeClr={CLR.postprocess}>
 
       {!done && (
-        <p style={{ fontSize: 11, color: '#7a7a9a', fontStyle: 'italic', marginBottom: 8 }}>
-          Awaiting async evaluation…
+        <p style={{ fontSize: 11, color: '#8c8c97', fontStyle: 'italic', marginBottom: 8 }}>
+          Valutazione in corso…
         </p>
       )}
 
@@ -382,12 +380,12 @@ function PostProcessSection({ trace }: { trace: PipelineTrace }) {
           {/* Drive scores */}
           {Object.keys(ds).length > 0 && (
             <>
-              <span style={{ fontSize: 10, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                Drive updates
+              <span style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                Pulsioni aggiornate
               </span>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px', marginTop: 5 }}>
                 {Object.entries(ds).map(([k, v]) => (
-                  <Bar key={k} label={k} value={Math.max(0, v)} color={CLR.postprocess} />
+                  <Bar key={k} label={DRIVE_LABELS[k] ?? k} value={Math.max(0, v)} color={DRIVE_COLORS[k] ?? CLR.slate} />
                 ))}
               </div>
               <Divider />
@@ -396,24 +394,24 @@ function PostProcessSection({ trace }: { trace: PipelineTrace }) {
 
           {/* Prediction error */}
           {err !== null && err !== undefined && (
-            <Bar label="Prediction error" value={err} color={err > 0.5 ? CLR.postprocess : CLR.retrieval} />
+            <Bar label="Errore di previsione" value={err} color={err > 0.5 ? CLR.postprocess : CLR.retrieval} />
           )}
 
           {/* Valence / Arousal after */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px', marginTop: 4 }}>
             {trace.valence_after !== null && trace.valence_after !== undefined && (
-              <Bar label="Valence (after)"  value={(trace.valence_after + 1) / 2}  color={CLR.prediction} />
+              <Bar label="Umore dopo"  value={(trace.valence_after + 1) / 2}  color={CLR.prediction} />
             )}
             {trace.arousal_after !== null && trace.arousal_after !== undefined && (
-              <Bar label="Arousal (after)"  value={trace.arousal_after}            color={CLR.learning} />
+              <Bar label="Attivazione dopo"  value={trace.arousal_after}            color={CLR.learning} />
             )}
           </div>
 
           {/* Identity drift + response length */}
           <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-            <Chip text={`drift: ${trace.identity_drift.toFixed(3)}`}  color={CLR.postprocess} />
+            <Chip text={`deriva: ${trace.identity_drift.toFixed(3)}`}  color={CLR.postprocess} />
             {trace.response_length !== null && trace.response_length !== undefined &&
-              <Chip text={`${trace.response_length} chars`} color={CLR.slate} />
+              <Chip text={`${trace.response_length} caratteri`} color={CLR.slate} />
             }
           </div>
         </>
@@ -442,22 +440,22 @@ function DeltaSummary({ trace }: { trace: PipelineTrace }) {
       border:       '1px solid rgba(255,255,255,0.06)',
       borderRadius: 10, padding: '12px 16px', marginBottom: 10,
     }}>
-      <div style={{ fontSize: 10, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
-        Response transform
+      <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+        In sintesi
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-        <Chip text={`${priorCount} learning priors`} color={CLR.learning} />
-        <Chip text={`${wsCount} workspace items`}    color={CLR.workspace} />
+        <Chip text={`${priorCount} indicazioni apprese`} color={CLR.learning} />
+        <Chip text={`${wsCount} elementi in primo piano`}    color={CLR.workspace} />
         {styleHint && <Chip text={styleHint.length > 30 ? styleHint.slice(0, 30) + '…' : styleHint} color={CLR.personalization} />}
         {valenceDelta !== null && (
           <Chip
-            text={`Δvalence ${valenceDelta >= 0 ? '+' : ''}${valenceDelta.toFixed(2)}`}
+            text={`umore ${valenceDelta >= 0 ? '+' : ''}${valenceDelta.toFixed(2)}`}
             color={valenceDelta >= 0 ? CLR.retrieval : CLR.postprocess}
           />
         )}
         {arousalDelta !== null && (
           <Chip
-            text={`Δarousal ${arousalDelta >= 0 ? '+' : ''}${arousalDelta.toFixed(2)}`}
+            text={`attivazione ${arousalDelta >= 0 ? '+' : ''}${arousalDelta.toFixed(2)}`}
             color={CLR.learning}
           />
         )}
@@ -481,11 +479,11 @@ function EmptyState() {
         fontSize:    24, color: CLR.retrieval,
       }}>◈</div>
       <div style={{ textAlign: 'center' }}>
-        <p style={{ fontSize: 14, fontWeight: 600, color: '#8888aa', margin: 0 }}>
-          No pipeline trace yet
+        <p style={{ fontSize: 14, fontWeight: 600, color: '#a9a9b4', margin: 0 }}>
+          Ancora nessun messaggio
         </p>
-        <p style={{ fontSize: 12, color: '#44445a', marginTop: 4 }}>
-          Send a message to visualise the response pipeline
+        <p style={{ fontSize: 12, color: '#8c8c97', marginTop: 4 }}>
+          Scrivi in chat e qui vedi come nasce la risposta
         </p>
       </div>
     </div>
@@ -505,7 +503,7 @@ export default function PipelinePanel({ active }: Props) {
 
   // Format timestamp
   const ts = new Date(trace.timestamp)
-  const timeStr = ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const timeStr = ts.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const idShort  = trace.interaction_id.slice(-8)
 
   return (
@@ -537,19 +535,19 @@ export default function PipelinePanel({ active }: Props) {
             fontSize:   14, color: '#fff', flexShrink: 0,
           }}>◈</div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#e0e0f0' }}>Pipeline Trace</div>
-            <div style={{ fontSize: 10.5, color: '#44445a', marginTop: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: '#ececf1' }}>Percorso della risposta</div>
+            <div style={{ fontSize: 11, color: '#8c8c97', marginTop: 1 }}>
               {timeStr} · id:{idShort}
             </div>
             {trace.step_times?.total_ms != null && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
                 {trace.step_times.retrieval_ms != null && (
-                  <Chip text={`↳ retrieval ${trace.step_times.retrieval_ms} ms`} color={CLR.retrieval} />
+                  <Chip text={`ricordi ${trace.step_times.retrieval_ms} ms`} color={CLR.retrieval} />
                 )}
                 {trace.step_times.generation_ms != null && (
-                  <Chip text={`↳ gen ${trace.step_times.generation_ms} ms`} color={CLR.prediction} />
+                  <Chip text={`risposta ${trace.step_times.generation_ms} ms`} color={CLR.prediction} />
                 )}
-                <Chip text={`⏱ ${trace.step_times.total_ms} ms total`} color={CLR.slate} />
+                <Chip text={`${trace.step_times.total_ms} ms in tutto`} color={CLR.slate} />
               </div>
             )}
           </div>
@@ -563,8 +561,8 @@ export default function PipelinePanel({ active }: Props) {
                 : `0 0 6px ${rgb(CLR.learning, 0.5)}`,
               animation:   trace.post_interact_complete ? 'none' : 'ppPulse 1.2s infinite',
             }} />
-            <span style={{ fontSize: 10, color: '#44445a' }}>
-              {trace.post_interact_complete ? 'complete' : 'processing'}
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>
+              {trace.post_interact_complete ? 'concluso' : 'in corso'}
             </span>
           </div>
         </div>
@@ -598,23 +596,23 @@ export default function PipelinePanel({ active }: Props) {
             border:       '1px solid rgba(255,255,255,0.06)',
             borderRadius: 10, padding: '12px 16px', marginTop: 4,
           }}>
-            <div style={{ fontSize: 10, color: '#44445a', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
-              State snapshot
+            <div style={{ fontSize: 11, color: '#8c8c97', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+              Stato prima e dopo
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 24px' }}>
               <div>
-                <span style={{ fontSize: 10, color: '#44445a' }}>Valence before / after</span>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#c0c0d8', marginTop: 2 }}>
+                <span style={{ fontSize: 11, color: '#8c8c97' }}>Umore prima / dopo</span>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#ececf1', marginTop: 2 }}>
                   {trace.valence_before.toFixed(3)}
-                  <span style={{ color: '#44445a', margin: '0 4px' }}>→</span>
+                  <span style={{ color: '#8c8c97', margin: '0 4px' }}>→</span>
                   {trace.valence_after?.toFixed(3) ?? '—'}
                 </div>
               </div>
               <div>
-                <span style={{ fontSize: 10, color: '#44445a' }}>Arousal before / after</span>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#c0c0d8', marginTop: 2 }}>
+                <span style={{ fontSize: 11, color: '#8c8c97' }}>Attivazione prima / dopo</span>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#ececf1', marginTop: 2 }}>
                   {trace.arousal_before.toFixed(3)}
-                  <span style={{ color: '#44445a', margin: '0 4px' }}>→</span>
+                  <span style={{ color: '#8c8c97', margin: '0 4px' }}>→</span>
                   {trace.arousal_after?.toFixed(3) ?? '—'}
                 </div>
               </div>

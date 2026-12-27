@@ -45,10 +45,24 @@ class Settings(BaseSettings):
     sqlite_path: Path = Path("data/sqlite/echo.db")
     chroma_path: Path = Path("data/chroma")
 
+    # Which memory answers in the chat.
+    #   memkernel — facts extracted by MemKernel, once its search models are downloaded;
+    #               until then, or if it fails, ECHO's own memory
+    #   echo      — ECHO's own episodic and semantic memory only
+    memory_backend: Literal["memkernel", "echo"] = "memkernel"
+    memkernel_path: Path = Path("data/memkernel")
+    # cpu_hash is MemKernel's test double: it matches words, not meaning.
+    memkernel_retrieval: Literal["llama_cpp", "cpu_hash"] = "llama_cpp"
+
+    # Calibration sessions start by themselves when nobody has used ECHO for 15 minutes.
+    # Each is about 14 calls, 13 of them short tasks. Manual sessions work either way.
+    calibration_auto: bool = True
+    calibration_interval_h: int = Field(default=20, ge=1)
+
     # Cognitive parameters
     max_workspace_slots: int = 7
     consolidation_interval_seconds: int = 3600
-    reflection_trigger_interval: int = 3
+    reflection_trigger_interval: int = Field(default=3, ge=1)
     memory_decay_interval_seconds: int = 3600
 
     # GitHub OAuth
@@ -106,7 +120,7 @@ class Settings(BaseSettings):
 
     # Anthropic (Claude)
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-3-5-haiku-20241022"
+    anthropic_model: str = "claude-haiku-5-5"
 
     # Ollama (chat — separate from embedding config above)
     ollama_chat_model: str = "llama3.2"
@@ -124,8 +138,15 @@ class Settings(BaseSettings):
     ollama_embedding_model: str = "nomic-embed-text"   # widely available; override with paraphrase-multilingual:278m if needed
 
     # API server
-    api_host: str = "0.0.0.0"
+    api_host: str = "127.0.0.1"
     api_port: int = 8000
+    # When set, every API call must carry it as a Bearer token. Required for any access
+    # from another device; without it only this computer is served.
+    api_token: str = ""
+
+    # Let ECHO change its own code. Off by default. When on, each change goes to its own
+    # branch, must pass the test suite and is proposed as a pull request.
+    self_modification_enabled: bool = False
     cors_origins: list[str] = Field(
         default=["http://localhost:5173", "http://localhost:3000"]
     )
@@ -157,6 +178,16 @@ class Settings(BaseSettings):
     curiosity_max_arxiv_results: int = 2          # papers per topic
     curiosity_max_hn_results: int = 2             # news articles per topic
     curiosity_max_brave_results: int = 2          # web results per topic (Brave Search MCP)
+
+    # When specialist agents deliberate before ECHO answers. Each one is an extra LLM call.
+    #   auto   — only for complex requests, at most 3 agents (default)
+    #   always — for everything except greetings
+    #   off    — never: one call per message
+    agent_routing: Literal["auto", "always", "off"] = "auto"
+
+    # Forecast the answer and compare it with the real one every N interactions. Defaults
+    # to the reflection interval, because plasticity is what the comparison feeds.
+    self_prediction_interval: int = Field(default=3, ge=1)
 
     # Self-prediction timeout (seconds).
     # On low-power devices (e.g. phone CPUs) the LLM call inside predict_response
@@ -196,7 +227,7 @@ class Settings(BaseSettings):
     # Drive scoring via LLM runs every N interactions (1 = every turn).
     # Increase to 3+ on slow local backends to reduce LM Studio contention.
     # Between scored turns the previous drive values are reused with slight decay.
-    drive_scoring_interval: int = 3
+    drive_scoring_interval: int = Field(default=3, ge=1)
 
     # Minimum message length (chars) to trigger wiki update and interest inference.
     # Conversational greetings (<60 chars) rarely contain new facts worth storing.
@@ -286,7 +317,7 @@ class Settings(BaseSettings):
     def parse_cors(cls, v: object) -> list[str]:
         if isinstance(v, str):
             try:
-                return json.loads(v)
+                return list(json.loads(v))
             except json.JSONDecodeError:
                 return [v]
         return v  # type: ignore[return-value]
@@ -318,7 +349,7 @@ class Settings(BaseSettings):
             return out
 
         try:
-            return [int(parsed)]
+            return [int(str(parsed))]
         except (TypeError, ValueError):
             return []
 

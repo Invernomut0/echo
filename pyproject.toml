@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "echo"
-version = "0.5.15"
+version = "0.7.0"
 description = "PROJECT ECHO — Persistent Self-Modifying Cognitive Architecture"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -47,6 +47,17 @@ dev = [
     "mypy>=1.10.0",
 ]
 
+# Fixed-size conversation memory (MIT). Not on PyPI: pinned wheels, see tool.uv.sources.
+memkernel = [
+    "memkernel==1.2.1 ; python_version == '3.12' and ((sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
+]
+
+[tool.uv.sources]
+memkernel = [
+    { url = "https://github.com/flufy3d/MemKernel/releases/download/v1.2.1/memkernel-1.2.1-cp312-cp312-macosx_14_0_arm64.whl", marker = "sys_platform == 'darwin'" },
+    { url = "https://github.com/flufy3d/MemKernel/releases/download/v1.2.1/memkernel-1.2.1-cp312-cp312-linux_x86_64.whl", marker = "sys_platform == 'linux'" },
+]
+
 [project.scripts]
 echo-server = "echo.api.server:main"
 
@@ -76,5 +87,20 @@ strict = false
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
+follow_imports = "silent"
+# Checked in CI. Older modules still have errors: fix a module, then add it here.
+files = [
+    "src/echo/api/security.py",
+    "src/echo/api/routers/interact.py",
+    "src/echo/api/routers/metrics.py",
+    "src/echo/api/routers/calibration.py",
+    "src/echo/api/routers/kernel.py",
+    "src/echo/calibration",
+    "src/echo/core",
+    "src/echo/evaluation",
+    "src/echo/memory/kernel.py",
+    "src/echo/memory/reindex.py",
+    "src/echo/self_modification/git_ops.py",
+]
 
 

@@ -6,7 +6,7 @@ from echo.core.config import settings
 import logging
 
 from echo.core.llm_client import llm
-from echo.core.types import DriveScores, MetaState
+from echo.core.types import MetaState
 from echo.motivation.drives import DRIVE_DESCRIPTIONS, DRIVE_NAMES
 
 logger = logging.getLogger(__name__)

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
-import time as _time
 
 from echo.core.config import settings
-from echo.core.types import MetaState, WorkspaceItem, WorkspaceSnapshot
+from echo.core.types import WorkspaceItem, WorkspaceSnapshot
 
 logger = logging.getLogger(__name__)
 

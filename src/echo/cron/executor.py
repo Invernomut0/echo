@@ -10,8 +10,10 @@ Returns a JSON-serialisable dict as the execution result.
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import TYPE_CHECKING, Any
 
+from echo.core.config import settings
 from echo.cron.models import TaskType
 
 if TYPE_CHECKING:
@@ -66,13 +68,14 @@ async def _exec_reflection(config: dict[str, Any], pipeline: CognitivePipeline) 
     if not recent_mems:
         return {"status": "skipped", "reason": "no recent memories"}
 
-    interaction_id = f"cron-reflection-{id(trigger_input)}"
     result = await pipeline.reflection.reflect(
-        interaction_id=interaction_id,
+        interaction_id=f"cron-reflection-{uuid.uuid4()}",
         user_input=trigger_input,
-        assistant_response="",
-        recent_memories=[m.content for m in recent_mems],
-        workspace_context=[i.content[:200] for i in pipeline.workspace.snapshot.items[:3]],
+        response="Recent experiences:\n" + "\n".join(f"- {m.content[:300]}" for m in recent_mems),
+        meta_state=pipeline.meta_state,
+        workspace_summary="\n".join(
+            i.content[:200] for i in pipeline.workspace.snapshot.items[:3]
+        ),
     )
 
     return {
@@ -161,7 +164,7 @@ async def _exec_llm_task(
         if lang and lang != "en":
             system_prompt += f"\n\nIMPORTANT: Always respond in {_lang_name}."
     except Exception:  # noqa: BLE001
-        pass
+        logger.warning("Ignored a failure in exec_llm_task", exc_info=True)
     messages.append({"role": "system", "content": system_prompt})
     messages.append({"role": "user", "content": prompt})
 
@@ -262,16 +265,17 @@ async def _exec_self_modification(
     The engine:
     1. Snapshots internal state (drives, goals, knowledge gaps)
     2. Asks LLM to identify one small improvement
-    3. Applies the change to src/echo/
-    4. Validates with ast.parse (rolls back on failure)
-    5. git commit + push
-    6. Creates notes/YYYY-MM-DD_slug.md
-    7. Sends Telegram notification
+    3. Applies it in a temporary worktree on its own branch
+    4. Runs the unit tests and discards the change if they fail
+    5. Opens a draft pull request and notifies via Telegram
 
     config keys (all optional):
       cooldown_override: bool — bypass 6h cooldown (for manual triggers)
     """
     from echo.self_modification.engine import self_modification_engine  # noqa: PLC0415
+
+    if not settings.self_modification_enabled:
+        return {"status": "skipped", "reason": "self-modification is disabled"}
 
     if config.get("cooldown_override"):
         # Assigning 0.0 no longer expires the cooldown now that _last_modified is
@@ -291,5 +295,6 @@ async def _exec_self_modification(
         "file": mod.get("file", ""),
         "description": mod.get("description", ""),
         "pushed": mod.get("pushed", False),
+        "url": mod.get("url"),
         "slug": mod.get("slug", ""),
     }

@@ -6,7 +6,7 @@
 
 ```
 tests/
-├── unit/           # 26 tests, no external services needed
+├── unit/           # no external services needed
 ├── integration/    # requires LM Studio running
 └── e2e/            # requires full stack (backend + frontend)
 ```
@@ -14,6 +14,9 @@ tests/
 ---
 
 ## Running tests
+
+Tests always use a temporary SQLite/ChromaDB directory, even when `SQLITE_PATH` or `CHROMA_PATH`
+are already exported. The `db` fixture refuses to run against any other location.
 
 ### Unit tests
 
@@ -60,7 +63,7 @@ uv run pytest
 
 ---
 
-## Unit test coverage (26 tests)
+## Unit test coverage
 
 | Module | Tests | What is covered |
 |--------|-------|-----------------|
@@ -144,20 +147,13 @@ omit = ["*/tests/*", "*/__pycache__/*"]
 
 ## CI pipeline
 
-The GitHub Actions workflow (`.github/workflows/test.yml`) runs the unit test suite on every push:
+`.github/workflows/test.yml` runs on every push and pull request: ruff (`E9,F,B`), mypy on the
+files listed in `pyproject.toml`, the tests that need no external service, and the frontend build.
 
-```yaml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-      - run: uv sync --extra dev
-      - run: uv run pytest tests/unit/ --cov=echo
+```bash
+uv run --extra dev pytest -m "not integration and not e2e"
+cd frontend && npm run build
 ```
-
-Integration and e2e tests are not run in CI (require LM Studio).
 
 ---
 

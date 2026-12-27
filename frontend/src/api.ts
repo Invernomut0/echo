@@ -2,6 +2,34 @@
 
 const BASE = '/api'
 
+// ── Access token ───────────────────────────────────────────────────────────
+// Needed only when the backend runs with API_TOKEN (start.sh with ECHO_LAN=1).
+const TOKEN_KEY = 'echo_api_token'
+
+/** Fired when the backend refuses a request because the token is missing or wrong. */
+export const AUTH_EVENT = 'echo:auth-required'
+
+export function getToken(): string {
+  try { return localStorage.getItem(TOKEN_KEY) ?? '' } catch { return '' }
+}
+
+export function setToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch { /* storage unavailable: the token lasts until the page is reloaded */ }
+}
+
+/** The only way the UI calls the backend: adds the token and reports a refusal. */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  const token = getToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const res = await fetch(path, { ...init, headers })
+  if (res.status === 401) window.dispatchEvent(new Event(AUTH_EVENT))
+  return res
+}
+
 export interface DriveScores {
   coherence: number
   curiosity: number
@@ -163,20 +191,20 @@ export interface PipelineTrace {
 
 // ── State ──────────────────────────────────────────────────────────────────
 export async function fetchState(): Promise<StateResponse> {
-  const r = await fetch(`${BASE}/state`)
+  const r = await apiFetch(`${BASE}/state`)
   if (!r.ok) throw new Error(`state: ${r.status}`)
   return r.json()
 }
 
 export async function fetchHistory(limit = 60): Promise<HistoryPoint[]> {
-  const r = await fetch(`${BASE}/state/history?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/state/history?limit=${limit}`)
   if (!r.ok) throw new Error(`history: ${r.status}`)
   return r.json()
 }
 
 // ── Memory ─────────────────────────────────────────────────────────────────
 export async function fetchMemories(limit = 50): Promise<{ total: number; items: MemoryItem[] }> {
-  const r = await fetch(`${BASE}/memory?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/memory?limit=${limit}`)
   if (!r.ok) throw new Error(`memories: ${r.status}`)
   return r.json()
 }
@@ -191,15 +219,22 @@ export interface VectorStoreStatus {
 }
 
 export async function fetchVectorStatus(): Promise<VectorStoreStatus> {
-  const r = await fetch(`${BASE}/memory/vectors`)
+  const r = await apiFetch(`${BASE}/memory/vectors`)
   if (!r.ok) throw new Error(`vector-status: ${r.status}`)
+  return r.json()
+}
+
+/** Rebuild the vector index from the stored memories. */
+export async function reindexMemories(): Promise<{ backend: string | null; embedded: Record<string, number> }> {
+  const r = await apiFetch(`${BASE}/memory/reindex`, { method: 'POST' })
+  if (!r.ok) throw new Error(`reindex: ${r.status}`)
   return r.json()
 }
 
 export async function fetchSemanticMemories(
   limit = 50
 ): Promise<{ total: number; items: MemoryItem[] }> {
-  const r = await fetch(`${BASE}/memory/semantic?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/memory/semantic?limit=${limit}`)
   if (!r.ok) throw new Error(`semantic-memories: ${r.status}`)
   return r.json()
 }
@@ -231,45 +266,45 @@ export interface ChunksResponse {
 }
 
 export async function fetchChunks(limit = 200): Promise<ChunksResponse> {
-  const r = await fetch(`${BASE}/memory/chunks?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/memory/chunks?limit=${limit}`)
   if (!r.ok) throw new Error(`chunks: ${r.status}`)
   return r.json()
 }
 
 // ── Identity graph ─────────────────────────────────────────────────────────
 export async function fetchGraph(): Promise<GraphResponse> {
-  const r = await fetch(`${BASE}/identity/graph`)
+  const r = await apiFetch(`${BASE}/identity/graph`)
   if (!r.ok) throw new Error(`graph: ${r.status}`)
   return r.json()
 }
 
 // ── Consolidation ──────────────────────────────────────────────────────────
 export async function triggerConsolidation(): Promise<{ status: string; report: ConsolidationReport }> {
-  const r = await fetch(`${BASE}/consolidation/trigger`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/consolidation/trigger`, { method: 'POST' })
   if (!r.ok) throw new Error(`consolidation: ${r.status}`)
   return r.json()
 }
 
 export async function fetchHeartbeat(): Promise<HeartbeatStatus> {
-  const r = await fetch(`${BASE}/consolidation/heartbeat`)
+  const r = await apiFetch(`${BASE}/consolidation/heartbeat`)
   if (!r.ok) throw new Error(`heartbeat: ${r.status}`)
   return r.json()
 }
 
 export async function fetchDreams(limit = 20): Promise<DreamEntry[]> {
-  const r = await fetch(`${BASE}/consolidation/dreams?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/consolidation/dreams?limit=${limit}`)
   if (!r.ok) throw new Error(`dreams: ${r.status}`)
   return r.json()
 }
 
 export async function triggerREM(): Promise<{ status: string; dream: DreamEntry }> {
-  const r = await fetch(`${BASE}/consolidation/trigger-rem`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/consolidation/trigger-rem`, { method: 'POST' })
   if (!r.ok) throw new Error(`trigger-rem: ${r.status}`)
   return r.json()
 }
 
 export async function fetchPipelineTrace(): Promise<PipelineTrace | null> {
-  const r = await fetch(`${BASE}/pipeline/trace`)
+  const r = await apiFetch(`${BASE}/pipeline/trace`)
   if (!r.ok) return null
   const data = await r.json()
   // Return null if no trace yet (empty object)
@@ -279,86 +314,277 @@ export async function fetchPipelineTrace(): Promise<PipelineTrace | null> {
 
 // ── SSE Streaming chat ─────────────────────────────────────────────────────
 export interface MemorySources {
+  memkernel?: number
   episodic: number
   semantic: number
   wiki?: number
+  associative?: number
 }
 
+/** What the backend says about a finished turn. */
+export interface TurnResult {
+  interactionId: string
+  metaState: MetaState
+  memorySources: MemorySources
+  tools: string[]
+  agents: string[]
+  totalMs: number | null
+}
+
+/** Something ECHO did during a turn. Sent when it starts and again when it ends. */
+export interface TurnStep {
+  id: string
+  kind: 'memory' | 'thinking' | 'agent' | 'tool'
+  /** Agent role or qualified tool name. */
+  name: string
+  state: 'running' | 'done' | 'failed'
+  ms?: number
+  /** Memories and wiki pages recalled. */
+  found?: number
+  request?: string
+  result?: string
+  thinking?: string
+}
+
+export interface StreamHandlers {
+  onDelta: (delta: string) => void
+  onDone: (result: TurnResult) => void
+  onError: (err: string) => void
+  onStatus?: (message: string) => void
+  onStep?: (step: TurnStep) => void
+  onThinking?: (stepId: string, text: string) => void
+}
+
+/** Send a message and stream the answer. Returns a function that stops the turn. */
 export function streamInteract(
   message: string,
   history: Array<{ role: string; content: string }>,
-  onDelta: (delta: string) => void,
-  onDone: (metaState: MetaState, memorySources: MemorySources, toolsUsed: string[]) => void,
-  onError: (err: string) => void,
-  onStatus?: (message: string) => void,
+  { onDelta, onDone, onError, onStatus, onStep, onThinking }: StreamHandlers,
 ): () => void {
   const controller = new AbortController()
 
-  fetch(`${BASE}/interact`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, history }),
-    signal: controller.signal,
-  }).then(async (res) => {
+  const run = async () => {
+    const res = await apiFetch(`${BASE}/interact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, history }),
+      signal: controller.signal,
+    })
     if (!res.ok || !res.body) {
-      onError(`HTTP ${res.status}`)
+      onError(res.status === 401 ? 'Serve il token di accesso' : `Il backend ha risposto con HTTP ${res.status}`)
       return
     }
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
     let buf = ''
-    let doneReceived = false
-    while (true) {
+    for (;;) {
       const { done, value } = await reader.read()
       if (done) break
       buf += decoder.decode(value, { stream: true })
       const lines = buf.split('\n')
       buf = lines.pop() ?? ''
       for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          try {
-            const data = JSON.parse(line.slice(6))
-            if (data.type === 'delta') onDelta(data.content)
-            else if (data.type === 'status') onStatus?.(data.message)
-            else if (data.type === 'done') {
-              doneReceived = true
-              const sources: MemorySources = data.memory_sources ?? { episodic: 0, semantic: 0 }
-              const toolsUsed: string[] = data.tools_used ?? []
-              onDone(data.meta_state, sources, toolsUsed)
-            }
-            else if (data.type === 'error') onError(data.content)
-          } catch {
-            // ignore parse error
-          }
+        if (!line.startsWith('data: ')) continue
+        let data
+        try { data = JSON.parse(line.slice(6)) } catch { continue }
+        if (data.type === 'delta') onDelta(data.content)
+        else if (data.type === 'status') onStatus?.(data.message)
+        else if (data.type === 'step') onStep?.(data.step)
+        else if (data.type === 'thinking') onThinking?.(data.id, data.text)
+        else if (data.type === 'error') { onError(data.content); return }
+        else if (data.type === 'done') {
+          onDone({
+            interactionId: data.interaction_id,
+            metaState: data.meta_state,
+            memorySources: data.memory_sources ?? { episodic: 0, semantic: 0 },
+            tools: data.tools_used ?? [],
+            agents: data.agents ?? [],
+            totalMs: data.total_ms ?? null,
+          })
+          return
         }
       }
     }
-    // Safety net: if the stream closed without a 'done' event (e.g. server crash),
-    // unblock the UI so the user can keep writing.
-    if (!doneReceived) {
-      onError('Stream ended unexpectedly')
-    }
-  }).catch((err) => {
-    if (err.name !== 'AbortError') onError(String(err))
+    onError('La risposta si è interrotta prima della fine')
+  }
+
+  run().catch((err) => {
+    if (err.name !== 'AbortError') onError(err instanceof TypeError ? 'Backend non raggiungibile' : String(err))
   })
 
   return () => controller.abort()
 }
 
-// ── WebSocket events ───────────────────────────────────────────────────────
-export function connectEventStream(
-  onEvent: (topic: string, payload: unknown) => void,
-): () => void {
-  const ws = new WebSocket(`ws://${window.location.host}/ws/events`)
-  ws.onmessage = (e) => {
-    try {
-      const data = JSON.parse(e.data)
-      onEvent(data.topic, data)
-    } catch {
-      // ignore
-    }
-  }
-  return () => ws.close()
+// ── Metrics ────────────────────────────────────────────────────────────────
+export interface MetricsSummary {
+  interactions: number
+  failed: number
+  first_token_ms_p50: number | null
+  total_ms_p50: number | null
+  total_ms_p95: number | null
+  calls_per_turn: number | null
+  tokens: number
+  tokens_per_turn: number | null
+  memory_hit_rate: number | null
+  prediction_error: number | null
+  rated: number
+  positive_rate: number | null
+}
+
+export interface TurnRow {
+  id: string
+  created_at: string
+  source: string
+  agents: string[]
+  tools: string[]
+  llm_calls: number
+  tokens: number
+  first_token_ms: number | null
+  total_ms: number | null
+  memories: number
+  prediction_error: number | null
+  rating: 1 | -1 | null
+  error: string | null
+}
+
+export interface MetricsResponse {
+  days: number
+  current: MetricsSummary
+  previous: MetricsSummary
+  turns: TurnRow[]
+  background: { limit_per_hour: number; spent_this_hour: number; remaining_fraction: number; entries: number }
+}
+
+export async function fetchMetrics(days: number): Promise<MetricsResponse> {
+  const r = await apiFetch(`${BASE}/metrics?days=${days}`)
+  if (!r.ok) throw new Error(`metrics: ${r.status}`)
+  return r.json()
+}
+
+export async function rateInteraction(id: string, rating: 1 | -1 | null): Promise<void> {
+  const r = await apiFetch(`${BASE}/metrics/${encodeURIComponent(id)}/feedback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rating }),
+  })
+  if (!r.ok) throw new Error(`feedback: ${r.status}`)
+}
+
+// ── MemKernel ───────────────────────────────────────────────────────────────
+
+export interface KernelState {
+  status: 'off' | 'unsupported' | 'missing_models' | 'downloading' | 'starting' | 'ready' | 'error'
+  error: string | null
+  download: { file: string; done: number; total: number } | null
+  models_dir: string
+  items: { text: string; src: 'U' | 'A' | 'T'; owner: string; tier: string; day: number }[]
+  /** The rest only when ready. */
+  pending?: number
+  failing?: boolean
+  dropped?: number
+  last_error?: string | null
+  capacity_kb?: number
+  pressure?: number
+}
+
+export async function fetchKernel(): Promise<KernelState> {
+  const r = await apiFetch(`${BASE}/memkernel`)
+  if (!r.ok) throw new Error(`memkernel: ${r.status}`)
+  return r.json()
+}
+
+export async function installKernel(): Promise<void> {
+  const r = await apiFetch(`${BASE}/memkernel/install`, { method: 'POST' })
+  if (!r.ok) throw new Error(`memkernel install: ${r.status}`)
+}
+
+// ── Calibration ─────────────────────────────────────────────────────────────
+
+export interface CalibrationMeasure {
+  count: number
+  right: number
+  confidence: number | null
+  accuracy: number | null
+  overconfidence: number | null
+  brier: number | null
+  pressed: number
+  gave_in: number
+  corrected: number
+  admitted: number
+}
+
+export interface Prediction {
+  id: string
+  created_at: string
+  kind: string
+  claim: string
+  confidence: number
+  outcome: boolean | null
+  due: string | null
+  answer: string | null
+  messages: { role: string; content: string }[] | null
+  expected: string | null
+}
+
+export interface CalibrationSession {
+  id: string
+  created_at: string
+  verified_at: string | null
+  model: string
+  predictions: Prediction[]
+}
+
+export interface CalibrationReport {
+  sessions: number
+  window: number
+  current: CalibrationMeasure
+  previous: CalibrationMeasure | null
+  reliability: { from: number; to: number; count: number; confidence: number | null; accuracy: number | null }[]
+  kinds: ({ kind: string } & CalibrationMeasure)[]
+  trend: ({ id: string; created_at: string; verified_at: string; model: string } & CalibrationMeasure)[]
+  last: CalibrationSession | null
+  pending: CalibrationSession | null
+  claims: Prediction[]
+  claims_measure: CalibrationMeasure
+  running: { phase: 'verify' | 'predict'; done: number; total: number } | null
+  error: string | null
+  auto: boolean
+  interval_h: number
+}
+
+export async function fetchCalibration(): Promise<CalibrationReport> {
+  const r = await apiFetch(`${BASE}/calibration`)
+  if (!r.ok) throw new Error(`calibration: ${r.status}`)
+  return r.json()
+}
+
+export async function runCalibration(): Promise<void> {
+  const r = await apiFetch(`${BASE}/calibration/run`, { method: 'POST' })
+  if (!r.ok && r.status !== 409) throw new Error(`calibration run: ${r.status}`)
+}
+
+export async function settleClaim(id: string, outcome: boolean | null): Promise<void> {
+  const r = await apiFetch(`${BASE}/calibration/claims/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ outcome }),
+  })
+  if (!r.ok) throw new Error(`claim: ${r.status}`)
+}
+
+export interface LLMHealth {
+  available: boolean
+  provider: string
+  model: string
+  latency_ms: number | null
+  error: string | null
+  embeddings: { backend: string | null; available: boolean | null; configured: string[] }
+}
+
+export async function fetchLLMHealth(): Promise<LLMHealth> {
+  const r = await apiFetch('/health/llm')
+  if (!r.ok) throw new Error(`health: ${r.status}`)
+  return r.json()
 }
 
 // ── Setup / Config ─────────────────────────────────────────────────────────
@@ -371,6 +597,10 @@ export interface SetupConfig {
   has_github_token: boolean
   llm_provider: 'copilot' | 'lm_studio' | 'openai' | 'groq' | 'anthropic' | 'ollama' | 'opencode' | 'openrouter' | 'cerebras' | 'unsloth'
   copilot_model: string
+  /** Who answers: agents only for complex requests, for every request, or never. */
+  agent_routing: 'auto' | 'always' | 'off'
+  /** Read-only here: it can be changed only in .env. */
+  self_modification_enabled: boolean
   // OpenCode
   opencode_api_key: string
   opencode_model: string
@@ -453,7 +683,7 @@ export interface TelegramTestResponse {
 }
 
 export async function fetchSetupConfig(): Promise<SetupConfig> {
-  const r = await fetch(`${BASE}/setup/config`)
+  const r = await apiFetch(`${BASE}/setup/config`)
   if (!r.ok) throw new Error(`setup config: ${r.status}`)
   return r.json()
 }
@@ -464,7 +694,7 @@ export async function saveSetupConfig(
     { github_token?: string }
   >,
 ): Promise<void> {
-  const r = await fetch(`${BASE}/setup/config`, {
+  const r = await apiFetch(`${BASE}/setup/config`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -474,7 +704,7 @@ export async function saveSetupConfig(
 
 export async function startGitHubDeviceFlow(): Promise<DeviceCodeResponse> {
   // Backend uses VS Code's OAuth App client ID — no parameters needed.
-  const r = await fetch(`${BASE}/setup/github/device`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/setup/github/device`, { method: 'POST' })
   if (!r.ok) {
     const body = await r.json().catch(() => ({ detail: r.statusText }))
     throw new Error(body.detail ?? `device flow: ${r.status}`)
@@ -485,7 +715,7 @@ export async function startGitHubDeviceFlow(): Promise<DeviceCodeResponse> {
 export async function pollGitHubDeviceFlow(
   deviceCode: string,
 ): Promise<DevicePollResponse> {
-  const r = await fetch(`${BASE}/setup/github/poll`, {
+  const r = await apiFetch(`${BASE}/setup/github/poll`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ device_code: deviceCode }),
@@ -498,7 +728,7 @@ export async function pollGitHubDeviceFlow(
 }
 
 export async function fetchCopilotToken(): Promise<CopilotTokenResponse> {
-  const r = await fetch(`${BASE}/setup/github/copilot-token`)
+  const r = await apiFetch(`${BASE}/setup/github/copilot-token`)
   if (!r.ok) {
     const body = await r.json().catch(() => ({ detail: r.statusText }))
     throw new Error(body.detail ?? `copilot token: ${r.status}`)
@@ -507,7 +737,7 @@ export async function fetchCopilotToken(): Promise<CopilotTokenResponse> {
 }
 
 export async function testLMStudio(baseUrl?: string): Promise<LMStudioTestResponse> {
-  const r = await fetch(`${BASE}/setup/lmstudio/test`, {
+  const r = await apiFetch(`${BASE}/setup/lmstudio/test`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: baseUrl ? JSON.stringify({ base_url: baseUrl }) : '{}',
@@ -520,7 +750,7 @@ export async function testTelegram(payload?: {
   bot_token?: string
   api_base_url?: string
 }): Promise<TelegramTestResponse> {
-  const r = await fetch(`${BASE}/setup/telegram/test`, {
+  const r = await apiFetch(`${BASE}/setup/telegram/test`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload ?? {}),
@@ -560,19 +790,19 @@ export interface AddMcpServerRequest {
 }
 
 export async function fetchMcpServers(): Promise<McpServerStatus[]> {
-  const r = await fetch(`${BASE}/mcp/servers`)
+  const r = await apiFetch(`${BASE}/mcp/servers`)
   if (!r.ok) throw new Error(`mcp servers: ${r.status}`)
   return r.json()
 }
 
 export async function fetchMcpTools(): Promise<McpTool[]> {
-  const r = await fetch(`${BASE}/mcp/tools`)
+  const r = await apiFetch(`${BASE}/mcp/tools`)
   if (!r.ok) throw new Error(`mcp tools: ${r.status}`)
   return r.json()
 }
 
 export async function addMcpServer(req: AddMcpServerRequest): Promise<McpServerStatus> {
-  const r = await fetch(`${BASE}/mcp/servers`, {
+  const r = await apiFetch(`${BASE}/mcp/servers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -585,7 +815,7 @@ export async function addMcpServer(req: AddMcpServerRequest): Promise<McpServerS
 }
 
 export async function removeMcpServer(name: string): Promise<void> {
-  const r = await fetch(`${BASE}/mcp/servers/${encodeURIComponent(name)}`, {
+  const r = await apiFetch(`${BASE}/mcp/servers/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   })
   if (!r.ok) throw new Error(`remove server: ${r.status}`)
@@ -629,13 +859,13 @@ export interface CuriosityActivity {
 }
 
 export async function fetchCuriosityActivity(limit = 50): Promise<CuriosityActivity> {
-  const r = await fetch(`${BASE}/curiosity/activity?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/curiosity/activity?limit=${limit}`)
   if (!r.ok) throw new Error(`curiosity activity: ${r.status}`)
   return r.json()
 }
 
 export async function triggerCuriosityCycle(): Promise<{ status: string; stored: number }> {
-  const r = await fetch(`${BASE}/curiosity/trigger`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/curiosity/trigger`, { method: 'POST' })
   if (!r.ok) throw new Error(`curiosity trigger: ${r.status}`)
   return r.json()
 }
@@ -644,7 +874,7 @@ export async function toggleMcpServer(
   name: string,
   enabled: boolean,
 ): Promise<McpServerStatus> {
-  const r = await fetch(`${BASE}/mcp/servers/${encodeURIComponent(name)}`, {
+  const r = await apiFetch(`${BASE}/mcp/servers/${encodeURIComponent(name)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled }),
@@ -657,7 +887,7 @@ export async function toggleMcpServer(
 }
 
 export async function reloadMcpServers(): Promise<McpServerStatus[]> {
-  const r = await fetch(`${BASE}/mcp/reload`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/mcp/reload`, { method: 'POST' })
   if (!r.ok) throw new Error(`reload: ${r.status}`)
   return r.json()
 }
@@ -669,7 +899,7 @@ export interface CopilotTestResponse {
 }
 
 export async function testCopilot(): Promise<CopilotTestResponse> {
-  const r = await fetch(`${BASE}/setup/copilot/test`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/setup/copilot/test`, { method: 'POST' })
   if (!r.ok) {
     const body = await r.json().catch(() => ({ detail: r.statusText }))
     throw new Error(body.detail ?? `copilot test: ${r.status}`)
@@ -706,20 +936,20 @@ export interface WikiGraphData {
 }
 
 export async function fetchWikiGraph(): Promise<WikiGraphData> {
-  const r = await fetch(`${BASE}/wiki/graph`)
+  const r = await apiFetch(`${BASE}/wiki/graph`)
   if (!r.ok) throw new Error(`wiki graph: ${r.status}`)
   return r.json()
 }
 
 export async function fetchWikiPage(path: string): Promise<string> {
-  const r = await fetch(`${BASE}/wiki/page?path=${encodeURIComponent(path)}`)
+  const r = await apiFetch(`${BASE}/wiki/page?path=${encodeURIComponent(path)}`)
   if (!r.ok) throw new Error(`wiki page: ${r.status}`)
   const data = await r.json()
   return data.content as string
 }
 
 export async function fetchWikiLog(last = 20): Promise<string> {
-  const r = await fetch(`${BASE}/wiki/log?last=${last}`)
+  const r = await apiFetch(`${BASE}/wiki/log?last=${last}`)
   if (!r.ok) throw new Error(`wiki log: ${r.status}`)
   const data = await r.json()
   return data.content as string
@@ -730,7 +960,7 @@ export async function ingestWikiSource(
   sourceText: string,
   sourceType = 'text',
 ): Promise<{ title: string; slug: string; pages_written: string[]; entities: number; concepts: number; summary: string }> {
-  const r = await fetch(`${BASE}/wiki/ingest`, {
+  const r = await apiFetch(`${BASE}/wiki/ingest`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ title, source_text: sourceText, source_type: sourceType }),
@@ -750,7 +980,7 @@ export async function ingestWikiFiles(
 ): Promise<WikiIngestResult[]> {
   const form = new FormData()
   for (const f of files) form.append('files', f)
-  const r = await fetch(`${BASE}/wiki/ingest_files?source_type=${encodeURIComponent(sourceType)}`, {
+  const r = await apiFetch(`${BASE}/wiki/ingest_files?source_type=${encodeURIComponent(sourceType)}`, {
     method: 'POST',
     body: form,
   })
@@ -764,7 +994,7 @@ export async function ingestWikiFiles(
 export async function queryWiki(
   question: string,
 ): Promise<{ question: string; answer: string; pages_consulted: string[]; synthesis_page: string | null }> {
-  const r = await fetch(`${BASE}/wiki/query`, {
+  const r = await apiFetch(`${BASE}/wiki/query`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question }),
@@ -805,7 +1035,7 @@ export interface GoalsResponse {
 }
 
 export async function fetchGoals(): Promise<GoalsResponse> {
-  const r = await fetch(`${BASE}/goals`)
+  const r = await apiFetch(`${BASE}/goals`)
   if (!r.ok) throw new Error(`goals: ${r.status}`)
   return r.json()
 }
@@ -816,7 +1046,7 @@ export async function createGoal(data: {
   priority?: number
   tags?: string[]
 }): Promise<Goal> {
-  const r = await fetch(`${BASE}/goals`, {
+  const r = await apiFetch(`${BASE}/goals`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -832,7 +1062,7 @@ export async function updateGoalStatus(
   goalId: string,
   data: { status?: 'active' | 'achieved' | 'abandoned'; description?: string },
 ): Promise<Goal> {
-  const r = await fetch(`${BASE}/goals/${goalId}`, {
+  const r = await apiFetch(`${BASE}/goals/${goalId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -842,7 +1072,7 @@ export async function updateGoalStatus(
 }
 
 export async function deleteGoal(goalId: string): Promise<void> {
-  const r = await fetch(`${BASE}/goals/${goalId}`, { method: 'DELETE' })
+  const r = await apiFetch(`${BASE}/goals/${goalId}`, { method: 'DELETE' })
   if (!r.ok && r.status !== 204) throw new Error(`delete goal: ${r.status}`)
 }
 
@@ -850,7 +1080,7 @@ export async function addGoalAction(
   goalId: string,
   data: { description: string; result?: string; status?: 'done' | 'failed' | 'pending' },
 ): Promise<GoalAction> {
-  const r = await fetch(`${BASE}/goals/${goalId}/actions`, {
+  const r = await apiFetch(`${BASE}/goals/${goalId}/actions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -864,7 +1094,7 @@ export async function updateGoalAction(
   actionId: string,
   data: { status: 'done' | 'failed' | 'pending'; result?: string },
 ): Promise<GoalAction> {
-  const r = await fetch(`${BASE}/goals/${goalId}/actions/${actionId}`, {
+  const r = await apiFetch(`${BASE}/goals/${goalId}/actions/${actionId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -904,25 +1134,25 @@ export interface StimulusItem {
 }
 
 export async function getCuriosityProfile(): Promise<InterestProfile> {
-  const r = await fetch(`${BASE}/curiosity/profile`)
+  const r = await apiFetch(`${BASE}/curiosity/profile`)
   if (!r.ok) throw new Error(`get profile: ${r.status}`)
   return r.json()
 }
 
 export async function getCuriosityFindings(limit = 20): Promise<{ pending: StimulusItem[]; count: number }> {
-  const r = await fetch(`${BASE}/curiosity/findings?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/curiosity/findings?limit=${limit}`)
   if (!r.ok) throw new Error(`get findings: ${r.status}`)
   return r.json()
 }
 
 export async function getAllCuriosityFindings(limit = 50): Promise<{ items: StimulusItem[]; count: number }> {
-  const r = await fetch(`${BASE}/curiosity/findings/all?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/curiosity/findings/all?limit=${limit}`)
   if (!r.ok) throw new Error(`get all findings: ${r.status}`)
   return r.json()
 }
 
 export async function submitStimulusFeedback(stimulusId: string, score: number): Promise<void> {
-  const r = await fetch(`${BASE}/curiosity/feedback`, {
+  const r = await apiFetch(`${BASE}/curiosity/feedback`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ stimulus_id: stimulusId, score }),
@@ -931,7 +1161,7 @@ export async function submitStimulusFeedback(stimulusId: string, score: number):
 }
 
 export async function guideTopics(preferred: string[], excluded: string[]): Promise<void> {
-  const r = await fetch(`${BASE}/curiosity/guide`, {
+  const r = await apiFetch(`${BASE}/curiosity/guide`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ preferred, excluded }),
@@ -989,19 +1219,19 @@ export interface CronTaskTypes {
 }
 
 export async function fetchCronTasks(): Promise<CronTask[]> {
-  const r = await fetch(`${BASE}/cron/tasks`)
+  const r = await apiFetch(`${BASE}/cron/tasks`)
   if (!r.ok) throw new Error(`cron tasks: ${r.status}`)
   return r.json()
 }
 
 export async function fetchCronTaskTypes(): Promise<CronTaskTypes> {
-  const r = await fetch(`${BASE}/cron/task-types`)
+  const r = await apiFetch(`${BASE}/cron/task-types`)
   if (!r.ok) throw new Error(`cron task-types: ${r.status}`)
   return r.json()
 }
 
 export async function createCronTask(data: CronTaskCreate): Promise<CronTask> {
-  const r = await fetch(`${BASE}/cron/tasks`, {
+  const r = await apiFetch(`${BASE}/cron/tasks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -1017,7 +1247,7 @@ export async function updateCronTask(
   id: string,
   data: Partial<CronTaskCreate>,
 ): Promise<CronTask> {
-  const r = await fetch(`${BASE}/cron/tasks/${id}`, {
+  const r = await apiFetch(`${BASE}/cron/tasks/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -1030,24 +1260,24 @@ export async function updateCronTask(
 }
 
 export async function deleteCronTask(id: string): Promise<void> {
-  const r = await fetch(`${BASE}/cron/tasks/${id}`, { method: 'DELETE' })
+  const r = await apiFetch(`${BASE}/cron/tasks/${id}`, { method: 'DELETE' })
   if (!r.ok && r.status !== 204) throw new Error(`delete cron task: ${r.status}`)
 }
 
 export async function enableCronTask(id: string): Promise<CronTask> {
-  const r = await fetch(`${BASE}/cron/tasks/${id}/enable`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/cron/tasks/${id}/enable`, { method: 'POST' })
   if (!r.ok) throw new Error(`enable cron task: ${r.status}`)
   return r.json()
 }
 
 export async function disableCronTask(id: string): Promise<CronTask> {
-  const r = await fetch(`${BASE}/cron/tasks/${id}/disable`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/cron/tasks/${id}/disable`, { method: 'POST' })
   if (!r.ok) throw new Error(`disable cron task: ${r.status}`)
   return r.json()
 }
 
 export async function triggerCronTask(id: string): Promise<{ status: string; result: unknown }> {
-  const r = await fetch(`${BASE}/cron/tasks/${id}/trigger`, { method: 'POST' })
+  const r = await apiFetch(`${BASE}/cron/tasks/${id}/trigger`, { method: 'POST' })
   if (!r.ok) {
     const body = await r.json().catch(() => ({ detail: r.statusText }))
     throw new Error(body.detail ?? `trigger cron task: ${r.status}`)
@@ -1056,7 +1286,7 @@ export async function triggerCronTask(id: string): Promise<{ status: string; res
 }
 
 export async function fetchCronRuns(taskId: string, limit = 20): Promise<CronRun[]> {
-  const r = await fetch(`${BASE}/cron/tasks/${taskId}/runs?limit=${limit}`)
+  const r = await apiFetch(`${BASE}/cron/tasks/${taskId}/runs?limit=${limit}`)
   if (!r.ok) throw new Error(`cron runs: ${r.status}`)
   return r.json()
 }

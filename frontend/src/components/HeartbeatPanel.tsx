@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { apiFetch } from '../api'
 
 interface HeartbeatEvent {
   id: string
@@ -8,31 +9,37 @@ interface HeartbeatEvent {
 }
 
 const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  light:      { label: 'LIGHT',      color: '#06b6d4', bg: 'rgba(6,182,212,0.12)' },
-  deep:       { label: 'DEEP REM',   color: '#a78bfa', bg: 'rgba(167,139,250,0.12)' },
-  curiosity:  { label: 'CURIOSITY',  color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
-  initiative: { label: 'INITIATIVE', color: '#22c55e', bg: 'rgba(34,197,94,0.12)' },
-  cron:       { label: 'CRON',       color: '#38bdf8', bg: 'rgba(56,189,248,0.12)' },
-  proactive:  { label: 'PROACTIVE', color: '#ec4899', bg: 'rgba(236,72,153,0.12)' },
-  selfmod:    { label: '🔧 SELFMOD',  color: '#f97316', bg: 'rgba(249,115,22,0.12)' },
-  wiki_sync:  { label: '📚 WIKI',    color: '#8b5cf6', bg: 'rgba(139,92,246,0.12)' },
+  light:      { label: 'Leggero',      color: '#338ced', bg: 'rgba(51,140,237,0.12)' },
+  deep:       { label: 'Profondo',   color: '#9887ef', bg: 'rgba(152,135,239,0.12)' },
+  curiosity:  { label: 'Curiosità',  color: '#d28e05', bg: 'rgba(210,142,5,0.12)' },
+  initiative: { label: 'Iniziativa', color: '#0aac23', bg: 'rgba(10,172,35,0.12)' },
+  cron:       { label: 'Pianificata',       color: '#338ced', bg: 'rgba(56,189,248,0.12)' },
+  proactive:  { label: 'Contatto', color: '#e24d8b', bg: 'rgba(236,72,153,0.12)' },
+  selfmod:    { label: 'Codice',  color: '#e76624', bg: 'rgba(249,115,22,0.12)' },
+  wiki_sync:  { label: 'Wiki',    color: '#9887ef', bg: 'rgba(152,135,239,0.12)' },
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  promoted: 'promossi', pruned: 'resi inattivi', deduped: 'doppioni', processed: 'esaminati', stored: 'salvati',
+  dreams: 'sogni', beliefs: 'convinzioni', findings: 'trovati', topics: 'argomenti', status: 'esito', skip_reason: 'motivo',
 }
 
 function relativeTime(iso: string): string {
   const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
-  if (diff < 60)   return `${diff}s ago`
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
-  return new Date(iso).toLocaleDateString()
+  if (diff < 60)   return 'ora'
+  if (diff < 3600) return `${Math.floor(diff / 60)} min fa`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} ore fa`
+  return new Date(iso).toLocaleDateString('it-IT')
 }
 
 function ActionPills({ actions }: { actions: Record<string, unknown> }) {
   const pills: { label: string; value: string; nonzero: boolean }[] = []
   for (const [k, v] of Object.entries(actions)) {
     if (k === 'patterns' || k === 'types') continue
+    if (typeof v === 'object') continue // lists are shown when the row is open
     const val = typeof v === 'number' ? v : String(v)
     const nonzero = typeof val === 'number' ? val > 0 : val !== '0'
-    pills.push({ label: k.replace(/_/g, ' '), value: String(val), nonzero })
+    pills.push({ label: ACTION_LABELS[k] ?? k.replace(/_/g, ' '), value: String(val), nonzero })
   }
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -42,7 +49,7 @@ function ActionPills({ actions }: { actions: Record<string, unknown> }) {
           padding: '2px 8px',
           borderRadius: 4,
           background: p.nonzero ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)',
-          color: p.nonzero ? '#cbd5e1' : '#475569',
+          color: p.nonzero ? '#ececf1' : '#8c8c97',
           border: '1px solid rgba(255,255,255,0.06)',
         }}>
           {p.label}: <b>{p.value}</b>
@@ -54,7 +61,7 @@ function ActionPills({ actions }: { actions: Record<string, unknown> }) {
 
 function EventRow({ ev }: { ev: HeartbeatEvent }) {
   const [expanded, setExpanded] = useState(false)
-  const cfg = TYPE_CONFIG[ev.type] ?? { label: ev.type.toUpperCase(), color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' }
+  const cfg = TYPE_CONFIG[ev.type] ?? { label: ev.type.toUpperCase(), color: '#a9a9b4', bg: 'rgba(148,163,184,0.1)' }
   const patterns = ev.actions.patterns as string[] | undefined
   const types    = ev.actions.types    as string[] | undefined
 
@@ -69,7 +76,7 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
       >
         {/* type badge */}
         <span style={{
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: 700,
           padding: '2px 7px',
           borderRadius: 4,
@@ -83,7 +90,7 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
           {cfg.label}
         </span>
         {/* time */}
-        <span style={{ fontSize: 11, color: '#64748b', flexShrink: 0, minWidth: 70 }}>
+        <span style={{ fontSize: 11, color: '#8c8c97', flexShrink: 0, minWidth: 70 }}>
           {relativeTime(ev.timestamp)}
         </span>
         {/* summary pills inline */}
@@ -91,7 +98,7 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
           <ActionPills actions={ev.actions} />
         </div>
         {/* expand chevron */}
-        <span style={{ color: '#475569', fontSize: 12, flexShrink: 0 }}>
+        <span style={{ color: '#8c8c97', fontSize: 12, flexShrink: 0 }}>
           {expanded ? '▲' : '▼'}
         </span>
       </div>
@@ -101,19 +108,19 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
           marginTop: 10,
           paddingLeft: 90,
           fontSize: 11,
-          color: '#94a3b8',
+          color: '#a9a9b4',
           display: 'flex',
           flexDirection: 'column',
           gap: 4,
         }}>
-          <div style={{ color: '#64748b', fontFamily: 'monospace' }}>
-            {new Date(ev.timestamp).toLocaleString()} · id: {ev.id}
+          <div style={{ color: '#8c8c97', fontFamily: 'monospace' }}>
+            {new Date(ev.timestamp).toLocaleString('it-IT')} · id: {ev.id}
           </div>
           {patterns && patterns.length > 0 && (
             <div>
-              <span style={{ color: '#64748b' }}>🔍 patterns: </span>
+              <span style={{ color: '#8c8c97' }}>schemi: </span>
               {patterns.map((p: string, i: number) => (
-                <span key={i} style={{ marginRight: 8, color: '#c084fc' }}>"{p}"</span>
+                <span key={i} style={{ marginRight: 8, color: '#9887ef' }}>"{p}"</span>
               ))}
             </div>
           )}
@@ -121,9 +128,9 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
           {/* Promoted memories */}
           {(ev.actions.promoted_snippets as string[] | undefined)?.length! > 0 && (
             <div>
-              <div style={{ color: '#22c55e', marginBottom: 2 }}>⬆ promoted to semantic:</div>
+              <div style={{ color: '#0aac23', marginBottom: 2 }}>diventati conoscenze:</div>
               {(ev.actions.promoted_snippets as string[]).map((s: string, i: number) => (
-                <div key={i} style={{ paddingLeft: 12, color: '#86efac', fontStyle: 'italic' }}>· {s}…</div>
+                <div key={i} style={{ paddingLeft: 12, color: '#0aac23', fontStyle: 'italic' }}>· {s}…</div>
               ))}
             </div>
           )}
@@ -131,9 +138,9 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
           {/* Pruned / dormant memories */}
           {(ev.actions.pruned_snippets as string[] | undefined)?.length! > 0 && (
             <div>
-              <div style={{ color: '#f87171', marginBottom: 2 }}>🗑 pruned / dormant:</div>
+              <div style={{ color: '#eb6263', marginBottom: 2 }}>resi inattivi:</div>
               {(ev.actions.pruned_snippets as string[]).map((s: string, i: number) => (
-                <div key={i} style={{ paddingLeft: 12, color: '#fca5a5', fontStyle: 'italic' }}>· {s}…</div>
+                <div key={i} style={{ paddingLeft: 12, color: '#eb6263', fontStyle: 'italic' }}>· {s}…</div>
               ))}
             </div>
           )}
@@ -141,12 +148,12 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
           {/* Deduped pairs */}
           {(ev.actions.deduped_pairs as Array<{winner:string,loser:string}> | undefined)?.length! > 0 && (
             <div>
-              <div style={{ color: '#fb923c', marginBottom: 2 }}>♻ deduped pairs (winner kept):</div>
+              <div style={{ color: '#e76624', marginBottom: 2 }}>doppioni uniti:</div>
               {(ev.actions.deduped_pairs as Array<{winner:string,loser:string}>).map((p, i) => (
-                <div key={i} style={{ paddingLeft: 12, fontSize: 10 }}>
-                  <span style={{ color: '#86efac' }}>✓ {p.winner}…</span>
+                <div key={i} style={{ paddingLeft: 12, fontSize: 11 }}>
+                  <span style={{ color: '#0aac23' }}>✓ {p.winner}…</span>
                   {' → '}
-                  <span style={{ color: '#f87171', textDecoration: 'line-through' }}>{p.loser}…</span>
+                  <span style={{ color: '#eb6263', textDecoration: 'line-through' }}>{p.loser}…</span>
                 </div>
               ))}
             </div>
@@ -154,24 +161,24 @@ function EventRow({ ev }: { ev: HeartbeatEvent }) {
 
           {/* Curiosity skip reason */}
           {(ev.actions.skip_reason as string | undefined) && (
-            <div style={{ color: '#64748b', fontStyle: 'italic' }}>
-              ⏭ skipped: {ev.actions.skip_reason as string}
+            <div style={{ color: '#8c8c97', fontStyle: 'italic' }}>
+              saltato: {ev.actions.skip_reason as string}
             </div>
           )}
 
           {/* Curiosity topics searched */}
           {(ev.actions.topics as string[] | undefined)?.length! > 0 && (
             <div>
-              <span style={{ color: '#64748b' }}>🔎 searched: </span>
+              <span style={{ color: '#8c8c97' }}>cercati: </span>
               {(ev.actions.topics as string[]).map((t: string, i: number) => (
-                <span key={i} style={{ marginRight: 8, color: '#fbbf24' }}>"{t}"</span>
+                <span key={i} style={{ marginRight: 8, color: '#d28e05' }}>"{t}"</span>
               ))}
             </div>
           )}
 
           {types && types.length > 0 && (
             <div>
-              <span style={{ color: '#64748b' }}>initiative types: </span>
+              <span style={{ color: '#8c8c97' }}>tipi di iniziativa: </span>
               {types.join(', ')}
             </div>
           )}
@@ -191,7 +198,7 @@ export default function HeartbeatPanel({ active }: { active: boolean }) {
     setLoading(true)
     setError(null)
     try {
-      const r = await fetch('/api/consolidation/heartbeat-log?limit=30')
+      const r = await apiFetch('/api/consolidation/heartbeat-log?limit=30')
       if (!r.ok) throw new Error(`${r.status}`)
       const data: HeartbeatEvent[] = await r.json()
       setEvents(data)
@@ -222,15 +229,15 @@ export default function HeartbeatPanel({ active }: { active: boolean }) {
       {/* header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 600, color: '#e2e8f0' }}>Heartbeat Log</div>
-          <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-            Cognitive cycles — consolidation, curiosity, initiative, proactive outreach
+          <div style={{ fontSize: 15, fontWeight: 600, color: '#ececf1' }}>Eventi</div>
+          <div style={{ fontSize: 12, color: '#8c8c97', marginTop: 2 }}>
+            Consolidamento, curiosità, iniziative e messaggi spontanei
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {lastRefresh && (
-            <span style={{ fontSize: 11, color: '#475569' }}>
-              refreshed {relativeTime(lastRefresh.toISOString())}
+            <span style={{ fontSize: 11, color: '#8c8c97' }}>
+              aggiornato {relativeTime(lastRefresh.toISOString())}
             </span>
           )}
           <button
@@ -241,12 +248,12 @@ export default function HeartbeatPanel({ active }: { active: boolean }) {
               borderRadius: 6,
               border: '1px solid rgba(255,255,255,0.1)',
               background: 'rgba(255,255,255,0.05)',
-              color: '#94a3b8',
+              color: '#a9a9b4',
               cursor: loading ? 'default' : 'pointer',
               fontSize: 12,
             }}
           >
-            {loading ? '…' : '↻ Refresh'}
+            {loading ? '…' : 'Aggiorna'}
           </button>
         </div>
       </div>
@@ -271,11 +278,11 @@ export default function HeartbeatPanel({ active }: { active: boolean }) {
         padding: '8px 16px',
       }}>
         {error && (
-          <div style={{ color: '#ef4444', fontSize: 12, padding: '20px 0' }}>Error: {error}</div>
+          <div style={{ color: '#eb6263', fontSize: 12, padding: '20px 0' }}>Eventi non disponibili ({error})</div>
         )}
         {!error && events.length === 0 && !loading && (
-          <div style={{ color: '#475569', fontSize: 13, padding: '40px 0', textAlign: 'center' }}>
-            No heartbeat events yet. Waiting for first cycle (every 5 min while idle)…
+          <div style={{ color: '#8c8c97', fontSize: 13, padding: '40px 0', textAlign: 'center' }}>
+            Ancora nessun evento. Il primo ciclo parte dopo 5 minuti di inattività.
           </div>
         )}
         {events.map(ev => <EventRow key={ev.id + ev.timestamp} ev={ev} />)}

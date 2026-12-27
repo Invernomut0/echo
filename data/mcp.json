@@ -4,7 +4,7 @@
       "name": "echo-workspace",
       "transport": "stdio",
       "enabled": true,
-      "description": "Read, write, edit files and run git inside the ECHO repo. Tools: echo_read_file, echo_write_file, echo_edit_file, echo_append_file, echo_list_files, echo_git, echo_validate_python.",
+      "description": "Read the ECHO repo and inspect git; write notes. Tools: echo_read_file, echo_write_file, echo_edit_file, echo_append_file, echo_list_files, echo_git, echo_validate_python.",
       "command": "uv",
       "args": [
         "run",
@@ -16,8 +16,8 @@
     {
       "name": "bash",
       "transport": "stdio",
-      "enabled": true,
-      "description": "Execute bash commands with timeout and safety guards. cwd defaults to ECHO repo root.",
+      "enabled": false,
+      "description": "Execute bash commands as your user, with timeout. Off by default: anything ECHO reads on the web could end up in a command.",
       "command": "uv",
       "args": [
         "run",
@@ -42,17 +42,19 @@
     {
       "name": "opencode-mcp",
       "transport": "stdio",
-      "enabled": true,
+      "enabled": false,
       "description": "OpenCode SDK — AI coding tools via opencode.ai (80 tools)",
-      "command": "bash",
+      "command": "npx",
       "args": [
-        "-c",
-        "npx --yes --quiet opencode-mcp@latest 2>/dev/null"
+        "--yes",
+        "--quiet",
+        "opencode-mcp@4.0.0"
       ],
       "env": {
         "NPM_CONFIG_LOGLEVEL": "silent",
         "NPM_CONFIG_PROGRESS": "false",
-        "NPM_CONFIG_UPDATE_NOTIFIER": "false"
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "OPENCODE_SERVER_PASSWORD": ""
       }
     },
     {
@@ -62,26 +64,24 @@
       "description": "Fetch web pages and HTTP resources",
       "command": "uvx",
       "args": [
-        "mcp-server-fetch"
+        "mcp-server-fetch==2026.12.25"
       ]
     },
     {
       "name": "filesystem",
       "transport": "stdio",
       "enabled": true,
-      "description": "Read and write local files (sandboxed to /tmp by default)",
+      "description": "Read and write local files in /tmp. Add a folder of yours from Setup if ECHO should work on it.",
       "command": "npx",
       "args": [
         "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "@modelcontextprotocol/server-filesystem@2.6.0",
         "/tmp"
       ],
       "env": {
         "NPM_CONFIG_LOGLEVEL": "silent",
         "NPM_CONFIG_PROGRESS": "false"
-      },
-      "user_path": "~",
-      "user_path_mode": "readwrite"
+      }
     },
     {
       "name": "brave_search",
@@ -91,7 +91,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@modelcontextprotocol/server-brave-search"
+        "@modelcontextprotocol/server-brave-search@0.6.2"
       ],
       "env": {
         "BRAVE_API_KEY": "",

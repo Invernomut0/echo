@@ -30,7 +30,6 @@ async def main() -> None:
             # Recompute decay_lambda with the new gentle formula
             salience = row.salience or 0.5
             new_lambda = round((1.0 - salience) * 0.005, 6)
-            old_lambda = row.decay_lambda
 
             row.decay_lambda = new_lambda
 

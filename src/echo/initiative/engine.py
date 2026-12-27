@@ -475,7 +475,7 @@ Respond with JSON: {{"reflection": "...", "share_worthy": true/false}}
                 salience=0.6,
             )
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in deliver", exc_info=True)
 
     async def _send_telegram(self, text: str) -> None:
         """Send a message via the centralised broadcast helper."""

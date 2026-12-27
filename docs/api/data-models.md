@@ -275,10 +275,21 @@ class WorkspacePriorItem(BaseModel):
 ```json
 {
   "status": "ok",
-  "version": "0.4.0",
-  "pipeline_ready": true,
-  "memory_backend": "chromadb",
-  "llm_provider": "github_copilot"
+  "version": "0.5.16"
+}
+```
+
+### `LLMHealthResponse`
+
+`error` is `null` when `available` is `true`.
+
+```json
+{
+  "available": false,
+  "provider": "opencode",
+  "model": "big-pickle",
+  "latency_ms": 412,
+  "error": "AuthenticationError: ..."
 }
 ```
 

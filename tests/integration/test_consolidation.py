@@ -14,11 +14,10 @@ async def test_consolidation_with_memories(db):
     if not await llm.is_available():
         pytest.skip("LM Studio not available")
 
-    import unittest.mock as mock
 
     from echo.consolidation.sleep_phase import ConsolidationPhase
-    from echo.core.types import MemoryEntry, MemoryType
-    from echo.memory.episodic import EpisodicMemoryStore, MemoryRow
+    from echo.core.types import MemoryType
+    from echo.memory.episodic import MemoryRow
     from echo.core.db import get_session_factory
 
     # Seed some memories directly into DB

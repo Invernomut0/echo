@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -10,7 +9,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, String, Text, select
 
 from echo.core.db import Base, get_session_factory
-from echo.core.types import DriveScores, MetaState
+from echo.core.types import MetaState
 
 logger = logging.getLogger(__name__)
 

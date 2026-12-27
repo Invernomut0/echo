@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 from echo.core.llm_client import llm
 
 if TYPE_CHECKING:
-    from echo.core.types import ConsolidationReport, MetaState
+    from echo.core.types import MetaState
 
 logger = logging.getLogger(__name__)
 

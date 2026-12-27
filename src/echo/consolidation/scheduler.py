@@ -283,7 +283,7 @@ class ConsolidationScheduler:
                         elif last.get("status") == "completed":
                             curiosity_log["actions"]["topics"] = last.get("topics_searched", [])
                 except Exception:  # noqa: BLE001
-                    pass
+                    logger.warning("Ignored a failure in run_light", exc_info=True)
                 self._event_log.append(curiosity_log)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Curiosity cycle error: %s", exc)
@@ -586,7 +586,7 @@ class ConsolidationScheduler:
             if pipeline._ready:
                 _meta_state = pipeline.meta_state
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in run_deep", exc_info=True)
 
         dream = await DreamPhase().run(meta_state=_meta_state)
         await DreamStore().store(dream)
@@ -843,7 +843,7 @@ class ConsolidationScheduler:
             if pipeline._ready:
                 _meta_state = pipeline.meta_state
         except Exception:  # noqa: BLE001
-            pass
+            logger.warning("Ignored a failure in trigger_rem_now_locked", exc_info=True)
 
         dream = await DreamPhase().run(meta_state=_meta_state)
         await DreamStore().store(dream)

@@ -1,194 +1,81 @@
-# Configuration Reference
+# Configuration
 
-ECHO is configured via environment variables loaded from a `.env` file in the project root. All variables use the `ECHO_` prefix and are handled by Pydantic Settings (`pydantic-settings`).
+ECHO reads environment variables and the `.env` file in the project root. Each setting is a
+field of `Settings` in `src/echo/core/config.py`, and its variable is the field name in upper
+case, with or without the `ECHO_` prefix: `AGENT_ROUTING` and `ECHO_AGENT_ROUTING` are the same.
+`config.py` is the complete list. This page covers the settings worth knowing.
 
-**Source:** `src/echo/core/config.py`
+Provider, embeddings, agents and Telegram can also be changed from **Impostazioni** in the web
+interface, which writes them to `.env` and applies them at once.
 
----
+## Model
 
-## Minimal `.env`
+Set `LLM_PROVIDER`, then the key and model of that provider.
 
-```env
-# LM Studio base URL
-ECHO_LM_STUDIO_URL=http://localhost:1234/v1
+| `LLM_PROVIDER` | Key | Model (default) |
+|---|---|---|
+| `opencode` (default) | `OPENCODE_API_KEY` | `OPENCODE_MODEL` (`big-pickle`) |
+| `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-4o-mini`) |
+| `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-haiku-5-5`) |
+| `groq` | `GROQ_API_KEY` | `GROQ_MODEL` (`llama-3.3-70b-versatile`) |
+| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` (`openai/gpt-4o-mini`) |
+| `cerebras` | `CEREBRAS_API_KEY` | `CEREBRAS_MODEL` (`llama-3.3-70b`) |
+| `copilot` | `GITHUB_TOKEN` | `COPILOT_MODEL` (`gpt-4o`) |
+| `ollama` | none | `OLLAMA_CHAT_MODEL` (`llama3.2`) |
+| `lm_studio` | none | `LM_STUDIO_MODEL` |
+| `unsloth` | none | `UNSLOTH_MODEL` |
 
-# Provider: "lmstudio" (default) or "copilot"
-ECHO_LLM_PROVIDER=lmstudio
-```
+`GET /health/llm` sends a real request and reports the provider's error, for example an expired key.
 
-Everything else has a sensible default.
+## Embeddings
 
----
+ECHO tries Ollama, then LM Studio, then HuggingFace, and keeps using the first one that worked:
+vectors of different models cannot be compared. If that backend is down, search by meaning pauses
+instead of mixing models. To switch on purpose, use `POST /api/memory/reindex`.
 
-## Full reference
+| Variable | Default |
+|---|---|
+| `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL` | `http://localhost:11434`, `nomic-embed-text` |
+| `LM_STUDIO_BASE_URL`, `LM_STUDIO_EMBEDDING_MODEL` | `http://localhost:1234/v1`, `text-embedding-nomic-embed-text-v1.5` |
+| `HF_TOKEN`, `HF_EMBEDDING_MODEL` | empty, `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` |
 
-### LLM settings
+## Speed and cost
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ECHO_LM_STUDIO_URL` | `http://localhost:1234/v1` | Base URL for LM Studio API |
-| `ECHO_LLM_MODEL` | `Qwen2.5-7B-Instruct-Q4_K_M` | Model name for chat completions |
-| `ECHO_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Model name for embeddings |
-| `ECHO_LLM_PROVIDER` | `lmstudio` | `lmstudio` or `copilot` |
+| Variable | Default | Effect |
+|---|---|---|
+| `AGENT_ROUTING` | `auto` | `auto`: up to 3 agents, only for complex requests. `always`: for every message except greetings. `off`: one call per message |
+| `MAX_CONCURRENT_AGENT_CALLS` | `3` | Agents running at the same time |
+| `SELF_PREDICTION_INTERVAL` | `3` | Forecast the answer every N messages |
+| `REFLECTION_TRIGGER_INTERVAL` | `3` | Reflect every N messages |
+| `DRIVE_SCORING_INTERVAL` | `3` | Score the drives with the model every N messages |
+| `LLM_MAX_TOOLS` | `32` | Tool schemas attached to a request |
+| `LLM_RATE_LIMIT_MIN_INTERVAL_S` | `1.1` | Pause between calls. Set `0` for providers without a strict limit |
+| `BACKGROUND_TOKEN_BUDGET_PER_HOUR` | `20000` | Ceiling for autonomous work; `0` removes it |
+| `CALIBRATION_AUTO` | `true` | Run a calibration session when ECHO has been idle for 15 minutes |
+| `CALIBRATION_INTERVAL_H` | `20` | Hours between automatic sessions, about 14 calls each |
 
-When `ECHO_LLM_PROVIDER=copilot`, ECHO uses GitHub Copilot (gpt-4o) for completions and HuggingFace `paraphrase-multilingual-mpnet-base-v2` (768-dim) for embeddings.
+See [Performance](performance.md) for what each one costs.
 
----
+## Access and safety
 
-### Memory settings
+| Variable | Default | Effect |
+|---|---|---|
+| `API_HOST` | `127.0.0.1` | Address used by `python -m echo` |
+| `API_TOKEN` | empty | Required for access from other devices. The web interface asks for it once |
+| `ECHO_LAN=1` | off | Read by `start.sh`: serves the local network, and refuses to start without `API_TOKEN` |
+| `SELF_MODIFICATION_ENABLED` | `false` | ECHO may change its code: own branch, tests must pass, draft pull request. Only from `.env` |
+| `TELEGRAM_ALLOWED_CHAT_IDS` | empty | Empty lets anyone who finds the bot use it |
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ECHO_DB_PATH` | `data/sqlite/echo.db` | SQLite database file path |
-| `ECHO_CHROMA_PATH` | `data/chroma` | ChromaDB data directory |
+External tools are listed in `data/mcp.json`.
 
----
+## Data
 
-### Pipeline settings
+| Variable | Default |
+|---|---|
+| `SQLITE_PATH` | `data/sqlite/echo.db` |
+| `CHROMA_PATH` | `data/chroma` |
+| `MEMORY_BACKEND` | `memkernel`; `echo` uses only ECHO's own memory |
+| `MEMKERNEL_PATH` | `data/memkernel` |
+| `MEMKERNEL_RETRIEVAL` | `llama_cpp`; `cpu_hash` matches words only and is meant for tests |
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ECHO_MAX_WORKSPACE_SLOTS` | `7` | Max items in GlobalWorkspace |
-| `ECHO_REFLECTION_TRIGGER_INTERVAL` | `5` | Interactions between reflections |
-
----
-
-### Scheduler settings
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ECHO_CONSOLIDATION_INTERVAL_SECONDS` | `3600` | Light consolidation period (1 hour) |
-| `ECHO_MEMORY_DECAY_INTERVAL_SECONDS` | `300` | Memory decay run period (5 minutes) |
-| `ECHO_CURIOSITY_IDLE_THRESHOLD_SECONDS` | `180` | Idle time before curiosity fires (3 minutes) |
-
----
-
-### MCP settings
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ECHO_BRAVE_SEARCH_API_KEY` | `""` | API key for Brave Search MCP tool |
-
-If `ECHO_BRAVE_SEARCH_API_KEY` is empty, the Brave search provider is disabled; other curiosity providers (arXiv, HackerNews, Wikipedia, DuckDuckGo) remain active.
-
----
-
-### Telegram bot integration (optional)
-
-> This integration uses **long polling** and lets users chat with ECHO via a Telegram bot.
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `TELEGRAM_ENABLED` | `false` | Enables Telegram bridge at API startup |
-| `TELEGRAM_BOT_TOKEN` | `""` | Bot token generated by `@BotFather` |
-| `TELEGRAM_API_BASE_URL` | `https://api.telegram.org` | Telegram Bot API base URL |
-| `TELEGRAM_POLL_INTERVAL_SECONDS` | `1.0` | Sleep interval between empty polling cycles |
-| `TELEGRAM_UPDATE_TIMEOUT_SECONDS` | `30` | Long-poll timeout for `getUpdates` |
-| `TELEGRAM_REQUEST_TIMEOUT_SECONDS` | `40.0` | HTTP timeout for Telegram API calls |
-| `TELEGRAM_ALLOWED_CHAT_IDS` | `[]` | Optional allow-list of chat IDs (JSON list) |
-| `TELEGRAM_HISTORY_TURNS` | `6` | Number of turns cached per Telegram chat |
-| `TELEGRAM_MAX_REPLY_CHARS` | `3900` | Max chars per Telegram message chunk |
-
-If `TELEGRAM_ALLOWED_CHAT_IDS` is not empty, only those chats can interact with ECHO.
-
----
-
-## Example `.env.example`
-
-```env
-# === LLM ===
-ECHO_LM_STUDIO_URL=http://localhost:1234/v1
-ECHO_LLM_MODEL=Qwen2.5-7B-Instruct-Q4_K_M
-ECHO_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
-ECHO_LLM_PROVIDER=lmstudio   # "lmstudio" | "copilot"
-
-# === Storage ===
-ECHO_DB_PATH=data/sqlite/echo.db
-ECHO_CHROMA_PATH=data/chroma
-
-# === Pipeline ===
-ECHO_MAX_WORKSPACE_SLOTS=7
-ECHO_REFLECTION_TRIGGER_INTERVAL=5
-
-# === Schedulers ===
-ECHO_CONSOLIDATION_INTERVAL_SECONDS=3600
-ECHO_MEMORY_DECAY_INTERVAL_SECONDS=300
-ECHO_CURIOSITY_IDLE_THRESHOLD_SECONDS=180
-
-# === MCP ===
-ECHO_BRAVE_SEARCH_API_KEY=
-
-# === Telegram (optional) ===
-TELEGRAM_ENABLED=false
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_API_BASE_URL=https://api.telegram.org
-TELEGRAM_POLL_INTERVAL_SECONDS=1.0
-TELEGRAM_UPDATE_TIMEOUT_SECONDS=30
-TELEGRAM_REQUEST_TIMEOUT_SECONDS=40.0
-TELEGRAM_ALLOWED_CHAT_IDS=[]
-TELEGRAM_HISTORY_TURNS=6
-TELEGRAM_MAX_REPLY_CHARS=3900
-```
-
----
-
-## How settings are loaded
-
-```python
-# src/echo/core/config.py
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-class EchoConfig(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_prefix="ECHO_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-    )
-
-    lm_studio_url: str = "http://localhost:1234/v1"
-    llm_model: str = "Qwen2.5-7B-Instruct-Q4_K_M"
-    # ...
-```
-
-Settings can also be overridden by real environment variables (they take precedence over `.env`):
-
-```bash
-ECHO_MAX_WORKSPACE_SLOTS=10 uv run uvicorn echo.api.server:app
-```
-
----
-
-## Tuning guide
-
-### Reduce LLM latency
-
-Increase workspace slots to provide more context in fewer LLM calls:
-```env
-ECHO_MAX_WORKSPACE_SLOTS=10
-```
-
-Use a smaller/faster model:
-```env
-ECHO_LLM_MODEL=Qwen2.5-3B-Instruct-Q4_K_M
-```
-
-### Reduce memory growth
-
-Increase decay frequency:
-```env
-ECHO_MEMORY_DECAY_INTERVAL_SECONDS=120
-```
-
-### Increase curiosity activity
-
-Reduce the idle threshold:
-```env
-ECHO_CURIOSITY_IDLE_THRESHOLD_SECONDS=60
-```
-
-### Increase reflection depth
-
-Trigger reflections more often:
-```env
-ECHO_REFLECTION_TRIGGER_INTERVAL=3
-```
+The schema is migrated at startup; the version is in SQLite's `user_version`.

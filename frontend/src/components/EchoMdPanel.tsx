@@ -1,16 +1,17 @@
 import { useState, useEffect, useCallback } from 'react'
+import { apiFetch } from '../api'
 
 const API = '/api/consolidation'
 
 async function fetchEchoMd(): Promise<string> {
-  const res = await fetch(`${API}/echo-md`)
+  const res = await apiFetch(`${API}/echo-md`)
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
   return data.content as string
 }
 
 async function triggerEchoMdReview(): Promise<{ updated: boolean; content: string }> {
-  const res = await fetch(`${API}/echo-md/review`, { method: 'POST' })
+  const res = await apiFetch(`${API}/echo-md/review`, { method: 'POST' })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return res.json()
 }
@@ -94,7 +95,7 @@ export default function EchoMdPanel() {
     try {
       const text = await fetchEchoMd()
       setContent(text)
-      setLastUpdated(new Date().toLocaleTimeString())
+      setLastUpdated(new Date().toLocaleTimeString('it-IT'))
     } catch (e) {
       setError(String(e))
     } finally {
@@ -110,8 +111,8 @@ export default function EchoMdPanel() {
     try {
       const result = await triggerEchoMdReview()
       setContent(result.content)
-      setLastUpdated(new Date().toLocaleTimeString())
-      setFlashMsg(result.updated ? '✦ echo.md updated by ECHO' : '◇ No change — ECHO felt consistent')
+      setLastUpdated(new Date().toLocaleTimeString('it-IT'))
+      setFlashMsg(result.updated ? 'ECHO ha aggiornato il file' : 'Nessuna modifica: ECHO si riconosce nel testo attuale')
       setTimeout(() => setFlashMsg(null), 4000)
     } catch (e) {
       setError(String(e))
@@ -126,24 +127,24 @@ export default function EchoMdPanel() {
       <div className="echo-md-header">
         <div className="echo-md-title-row">
           <span className="echo-md-title">echo.md</span>
-          <span className="echo-md-subtitle">ECHO's self-maintained personality file</span>
+          <span className="echo-md-subtitle">ECHO lo rivede a ogni ciclo profondo</span>
         </div>
         <div className="echo-md-actions">
           {lastUpdated && (
-            <span className="echo-md-timestamp">fetched {lastUpdated}</span>
+            <span className="echo-md-timestamp">letto alle {lastUpdated}</span>
           )}
           <button
             className={`echo-md-btn${rawMode ? ' active' : ''}`}
             onClick={() => setRawMode(r => !r)}
-            title="Toggle raw markdown"
+            title="Mostra il testo senza formattazione"
           >
-            {rawMode ? 'Rendered' : 'Raw'}
+            {rawMode ? 'Formattato' : 'Testo'}
           </button>
           <button
             className="echo-md-btn"
             onClick={load}
             disabled={loading}
-            title="Reload file"
+            title="Ricarica"
           >
             {loading ? '…' : '↻'}
           </button>
@@ -151,9 +152,9 @@ export default function EchoMdPanel() {
             className="echo-md-btn echo-md-btn--primary"
             onClick={handleReview}
             disabled={reviewing || loading}
-            title="Ask ECHO to review and update its personality file now"
+            title="Chiedi a ECHO di rivederlo adesso"
           >
-            {reviewing ? 'Reflecting…' : '✦ Review now'}
+            {reviewing ? 'Riflessione…' : 'Rivedi ora'}
           </button>
         </div>
       </div>
@@ -171,7 +172,7 @@ export default function EchoMdPanel() {
       {/* Content */}
       <div className="echo-md-body">
         {loading && !content ? (
-          <div className="echo-md-loading">Loading…</div>
+          <div className="echo-md-loading">Caricamento…</div>
         ) : content ? (
           rawMode ? (
             <pre className="echo-md-raw">{content}</pre>

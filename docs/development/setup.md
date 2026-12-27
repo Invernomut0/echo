@@ -40,7 +40,7 @@ All other defaults work out of the box. See [Configuration](./configuration.md) 
 ### Install dependencies
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra memkernel
 ```
 
 This creates a virtual environment at `.venv/` and installs all runtime + dev dependencies.
@@ -56,8 +56,11 @@ Server listens on `http://localhost:8000`. Code changes restart the server autom
 ### Start in production mode
 
 ```bash
-uv run uvicorn echo.api.server:app --host 0.0.0.0 --port 8000
+uv run uvicorn echo.api.server:app --port 8000
 ```
+
+Only this computer is served. To use ECHO from another device set `API_TOKEN` in `.env` and
+run `ECHO_LAN=1 ./start.sh`; the web interface asks for the token once.
 
 ---
 
@@ -136,7 +139,7 @@ rm -rf data/
 
 1. Start LM Studio with both models loaded
 2. Start the backend: `uv run uvicorn echo.api.server:app --reload`
-3. Check health: `curl http://localhost:8000/health`
+3. Check health: `curl http://localhost:8000/health`, then the model: `curl http://localhost:8000/health/llm`
 4. Start the frontend: `cd frontend && npm run dev`
 5. Open `http://localhost:5173`
 
@@ -145,10 +148,7 @@ Expected health response:
 ```json
 {
   "status": "ok",
-  "version": "0.4.0",
-  "pipeline_ready": true,
-  "memory_backend": "chromadb",
-  "llm_provider": "lmstudio"
+  "version": "0.5.16"
 }
 ```
 
