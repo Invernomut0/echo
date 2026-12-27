@@ -16,8 +16,7 @@ from echo.api.schemas import (
 )
 from echo.core.pipeline import pipeline
 from echo.core.types import MemoryEntry
-from echo.memory.episodic import EpisodicMemoryStore
-from echo.memory.reindex import reindex_vectors
+from echo.memory.reindex import reindex_vectors, repair_missing_vectors, vector_coverage
 from echo.memory.semantic import SemanticMemoryStore
 
 router = APIRouter(prefix="/api/memory", tags=["memory"])
@@ -42,13 +41,7 @@ def _to_item(m: MemoryEntry, *, truncate: bool = True) -> MemoryListItem:
 @router.get("/vectors", response_model=VectorStoreStatus)
 async def vector_store_status() -> VectorStoreStatus:
     """ChromaDB vs SQLite coverage for episodic and semantic memories."""
-    ep = EpisodicMemoryStore()
-    sem = SemanticMemoryStore()
-
-    ep_sqlite = await ep.acount()
-    ep_vector = ep.count()          # ChromaDB sync count
-    sem_sqlite = await sem.acount()
-    sem_vector = sem.count()
+    (ep_sqlite, ep_vector), (sem_sqlite, sem_vector) = await vector_coverage()
 
     def pct(vec: int, sql: int) -> float:
         return round(vec / sql * 100, 1) if sql else 0.0
@@ -71,6 +64,12 @@ async def reindex() -> dict[str, object]:
     of two models, so it keeps waiting for the one the store was built with.
     """
     return await reindex_vectors()
+
+
+@router.post("/repair")
+async def repair() -> dict[str, dict[str, int]]:
+    """Fill gaps without replacing existing vectors or changing embedding model."""
+    return {"embedded": await repair_missing_vectors(episodic_limit=None)}
 
 
 @router.get("/semantic", response_model=SemanticMemoriesResponse)

@@ -10,15 +10,21 @@ import uuid
 from datetime import datetime, timezone
 
 from chromadb import Collection
-from sqlalchemy import Boolean, Column, Float, Integer, String, Text, select
+from sqlalchemy import Boolean, Column, Float, Integer, String, Text, bindparam, select, update
 
-from echo.core.db import Base, get_collection, get_session_factory
+from echo.core.db import (
+    Base,
+    existing_chunk_ids,
+    get_collection,
+    get_session_factory,
+    indexed_memory_heads,
+)
 from echo.core.llm_client import llm
 from echo.core.types import MemoryEntry, MemoryType
+from echo.memory.chunker import chunk_ids, chunk_text, memory_id_from_chunk_id, saved_chunk
+from echo.memory.lexical import RECENT_MEMORY_LIMIT, rank
 
 logger = logging.getLogger(__name__)
-
-_LEXICAL_WINDOW = 400  # most recent memories searched by words
 
 _COLLECTION_NAME = "episodic_memory"
 
@@ -96,7 +102,6 @@ class EpisodicMemoryStore:
 
         # Chunk long texts so each segment gets its own embedding vector.
         # Short texts (≤ CHUNK_MIN_LEN chars) return a single-element list.
-        from echo.memory.chunker import chunk_ids, chunk_text
         chunks = chunk_text(entry.content)
         vectors = await llm.embed(chunks)  # batch: one call regardless of chunk count
 
@@ -174,77 +179,53 @@ class EpisodicMemoryStore:
         min_strength: float = 0.1,
         query_vector: list[float] | None = None,
     ) -> list[MemoryEntry]:
-        """Semantic search — returns top-k memories by cosine similarity.
+        """Return relevant episodes, including a word match from SQLite if unindexed.
 
         ``query_vector`` may be supplied by the caller to avoid a redundant
         embedding round-trip when the same query is already embedded elsewhere
         (e.g. pipeline.py pre-computes one vector shared by episodic + semantic).
 
-        Falls back to matching words when no embedding service answers.
+        When no vector matches, search recent active memories by words instead.
         """
-        loop = asyncio.get_event_loop()
-
-        vector = query_vector if query_vector else await llm.embed_one(query)
-        if not vector:
-            from echo.memory.lexical import rank  # noqa: PLC0415
-
-            return rank(query, await self.get_all(limit=_LEXICAL_WINDOW), n_results)
-        try:
-            col_count = await loop.run_in_executor(None, self._collection.count) or 1
-            results = await loop.run_in_executor(
-                None,
-                lambda: self._collection.query(
-                    query_embeddings=[vector],
-                    # Request n*3 raw chunk results so dedup still yields n unique memories
-                    n_results=min(n_results * 3, col_count),
-                    include=["metadatas", "distances"],
-                ),
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("ChromaDB query failed: %s", exc)
-            return []
-        if not results["ids"] or not results["ids"][0]:
-            return []
-
-        chunk_ids_raw = results["ids"][0]
-        distances = results["distances"][0]
-        # Filter by cosine distance — discard memories too dissimilar to the query.
-        # ChromaDB cosine space: distance = 1 - cosine_similarity (0 = identical, 2 = opposite).
-        # 0.5 → similarity ≥ 0.5, a reasonable relevance floor.
-        _MAX_COSINE_DIST = 0.5
-
-        # Deduplicate chunk results → best cosine distance per parent memory ID.
-        # memory_id_from_chunk_id is backward-compatible: bare IDs pass through unchanged.
-        from echo.memory.chunker import memory_id_from_chunk_id
-        best_dist: dict[str, float] = {}
-        for cid, dist in zip(chunk_ids_raw, distances):
-            mem_id = memory_id_from_chunk_id(cid)
-            if mem_id not in best_dist or dist < best_dist[mem_id]:
-                best_dist[mem_id] = dist
-
-        mem_ids = [mid for mid, dist in best_dist.items() if dist <= _MAX_COSINE_DIST]
-        if not mem_ids:
-            return []
-
+        vector = query_vector if query_vector is not None else await llm.embed_one(query)
+        matches = await self._vector_matches(vector, n_results) if vector else {}
         factory = get_session_factory()
         async with factory() as session:
-            stmt = select(MemoryRow).where(MemoryRow.id.in_(mem_ids))
-            rows = (await session.execute(stmt)).scalars().all()
+            entries: list[MemoryEntry] = []
+            if matches:
+                stmt = select(MemoryRow).where(
+                    MemoryRow.id.in_(matches), MemoryRow.current_strength >= min_strength
+                )
+                rows = (await session.scalars(stmt)).all()
+                entries = sorted(map(_row_to_entry, rows), key=lambda e: matches[e.id][0])
+                for entry in entries:
+                    entry.recall_excerpt = saved_chunk(entry.content, matches[entry.id][1])
 
-        entries = [_row_to_entry(r) for r in rows if r.current_strength >= min_strength]
-        entries.sort(key=lambda e: best_dist[e.id])  # SQL returns them in table order
-        entries = entries[:n_results]
+            stmt = select(MemoryRow).where(
+                MemoryRow.is_dormant.is_(False), MemoryRow.current_strength >= min_strength
+            )
+            rows = (await session.scalars(
+                stmt.order_by(MemoryRow.created_at.desc()).limit(RECENT_MEMORY_LIMIT)
+            )).all()
+        vector_ids = {e.id for e in entries}
+        indexed = await existing_chunk_ids(
+            _COLLECTION_NAME, (r.embedding_id for r in rows if r.id not in vector_ids)
+        ) if entries else set()
+        candidates = [
+            _row_to_entry(r) for r in rows if r.id not in vector_ids and r.embedding_id not in indexed
+        ]
+        lexical = rank(query, candidates, 1 if entries else n_results)
+        entries = (lexical + entries)[:n_results]
 
         # Bulk-update access stats + reinforce strength on retrieval.
         # Accessing a memory "refreshes" it: strength is boosted toward 1.0.
         if entries:
-            from sqlalchemy import update as sa_update  # noqa: PLC0415
             now_iso = datetime.now(timezone.utc).isoformat()
             entry_ids = [e.id for e in entries]
             async with factory() as session:
                 # Boost strength: move 20% closer to 1.0 on each access
                 await session.execute(
-                    sa_update(MemoryRow)
+                    update(MemoryRow)
                     .where(MemoryRow.id.in_(entry_ids))
                     .values(
                         access_count=MemoryRow.access_count + 1,
@@ -258,6 +239,31 @@ class EpisodicMemoryStore:
                 await session.commit()
 
         return entries
+
+    async def _vector_matches(
+        self, vector: list[float], n_results: int
+    ) -> dict[str, tuple[float, str]]:
+        try:
+            collection = self._collection
+            count = await asyncio.to_thread(collection.count)
+            if not count:
+                return {}
+            results = await asyncio.to_thread(
+                collection.query, query_embeddings=[vector],
+                n_results=min(n_results * 3, count), include=["distances"],
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ChromaDB query failed: %s", exc)
+            return {}
+
+        matches: dict[str, tuple[float, str]] = {}
+        ids = (results["ids"] or [[]])[0]
+        distances = (results["distances"] or [[]])[0]
+        for cid, dist in zip(ids, distances):
+            mem_id = memory_id_from_chunk_id(cid)
+            if dist <= 0.5 and (mem_id not in matches or dist < matches[mem_id][0]):
+                matches[mem_id] = (dist, cid)
+        return matches
 
     async def get_all(
         self,
@@ -463,27 +469,37 @@ class EpisodicMemoryStore:
 
         return len(ids_to_delete)
 
-    async def re_embed_missing(self, limit: int = 50) -> int:
-        """Embed memories that have no vector yet (embedding failed at store time).
-
-        Uses the current embedding backend (LM Studio → HF fallback).
-        Returns count of memories successfully re-embedded.
-        """
+    async def re_embed_missing(self, limit: int | None = 50) -> int:
+        """Repair memories missing from ChromaDB, even when SQLite marks them indexed."""
         factory = get_session_factory()
         async with factory() as session:
-            stmt = select(MemoryRow).where(MemoryRow.has_vector.is_(False)).limit(limit)
-            rows = (await session.execute(stmt)).scalars().all()
-
-        if not rows:
-            return 0
+            rows = (await session.scalars(select(MemoryRow).order_by(MemoryRow.created_at))).all()
+        indexed = await asyncio.to_thread(indexed_memory_heads, self._collection)
+        stale = [
+            {"memory_id": row.id, "has_vector": row.id in indexed, "embedding_id": indexed.get(row.id)}
+            for row in rows
+            if bool(row.has_vector) != (row.id in indexed) or row.embedding_id != indexed.get(row.id)
+        ]
+        missing = [row for row in rows if row.id not in indexed][:limit]
+        if stale:
+            async with factory() as session:
+                await session.execute(
+                    update(MemoryRow.__table__)
+                    .where(MemoryRow.__table__.c.id == bindparam("memory_id"))
+                    .values(has_vector=bindparam("has_vector"), embedding_id=bindparam("embedding_id")),
+                    stale,
+                )
+                await session.commit()
 
         succeeded = 0
-        for row in rows:
+        for row in missing:
             try:
-                from echo.memory.chunker import chunk_ids, chunk_text
                 chunks = chunk_text(row.content)
                 vectors = await llm.embed(chunks)
-                if not vectors or len(vectors) != len(chunks):
+                if not vectors:
+                    break
+                if len(vectors) != len(chunks):
+                    logger.warning("Re-embed returned an incomplete batch for %s", row.id[:8])
                     continue
                 ids_c = chunk_ids(row.id, len(chunks))
                 self._collection.upsert(
@@ -502,12 +518,12 @@ class EpisodicMemoryStore:
                         r.has_vector = True
                         r.embedding_id = ids_c[0]
                         await session2.commit()
-                succeeded += 1
+                        succeeded += 1
             except Exception as exc:  # noqa: BLE001
                 logger.warning("re_embed_missing: skipping %s — %s", row.id[:8], exc)
 
         if succeeded:
-            logger.info("Re-embedded %d/%d memories", succeeded, len(rows))
+            logger.info("Re-embedded %d/%d episodic memories", succeeded, len(missing))
         return succeeded
 
     def count(self) -> int:

@@ -82,6 +82,7 @@ class CognitiveEvent(BaseModel):
 class MemoryEntry(BaseModel):
     id: str = Field(default_factory=_uid)
     content: str
+    recall_excerpt: str | None = Field(default=None, exclude=True)
     memory_type: MemoryType = MemoryType.EPISODIC
 
     # Salience components  (salience = 0.3*importance + 0.2*novelty + 0.3*self_relevance + 0.2*emotional_weight)

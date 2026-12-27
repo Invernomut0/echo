@@ -33,8 +33,9 @@ them ECHO searches by words, which finds much less.
 
 ## How a message is handled
 
-1. **Recall.** The facts MemKernel holds about the message and the closest wiki pages are loaded.
-   Without MemKernel, similar memories and linked ones.
+1. **Recall.** ECHO combines MemKernel facts, similar episodes and semantic memories, linked
+   memories and the closest wiki pages. Recent memories without a vector can still match by words.
+   Missing vectors are retried at startup and during consolidation.
 2. **Workspace.** They compete for seven slots with drives, the current goal, learning hints and
    curiosity findings. The strongest reach the answer.
 3. **Answer.** Complex requests go through up to three specialist agents first

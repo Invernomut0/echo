@@ -54,6 +54,7 @@ logger = logging.getLogger(__name__)
 
 # Upper bound on the background belief bootstrap, retries included.
 _BOOTSTRAP_TIMEOUT_S: float = 120.0
+_RECALL_EMBED_TIMEOUT_S: float = 5.0
 
 _BOOTSTRAP_PROMPT = """\
 You are ECHO — a persistent, self-modifying cognitive AI.
@@ -165,7 +166,7 @@ class CognitivePipeline:
         from echo.mcp import mcp_manager
         from echo.evolution.engine import evolution
         from echo.evolution.tools import register_evolution_tools
-        from echo.memory.reindex import reindex_if_stale
+        from echo.memory.reindex import restore_vector_index
         from echo.motivation.adaptive_drives import adaptive_drives
         from echo.self_model.metacognition import metacognitive_model
         from echo.self_model.tools import register_self_model_tools
@@ -177,7 +178,7 @@ class CognitivePipeline:
         self._bootstrap_task = asyncio.create_task(
             self._bootstrap_beliefs_if_empty(), name="belief-bootstrap"
         )
-        self.spawn(reindex_if_stale())
+        self.spawn(restore_vector_index())
         await self.meta_tracker.load_latest()
         self._interaction_count = await runtime_state.load("interaction_count", 0)
         await adaptive_drives.startup()
@@ -430,12 +431,13 @@ class CognitivePipeline:
         """Load the memories and wiki pages relevant to the message."""
         from echo.memory.wiki import wiki  # noqa: PLC0415
 
-        facts = await kernel_memory.recall(turn.user_input, turn.history)
-        if facts is not None:
-            turn.memories = facts
+        facts, _ = await asyncio.gather(
+            kernel_memory.recall(turn.user_input, turn.history), self._recall_own(turn)
+        )
+        if facts:
+            known = {fact.content for fact in facts}
+            turn.memories = facts + [m for m in turn.memories if m.content not in known]
             turn.memory_sources["memkernel"] = len(facts)
-        else:
-            await self._recall_own(turn)
 
         try:
             turn.wiki, hits = wiki.prompt_context(turn.user_input)
@@ -451,7 +453,13 @@ class CognitivePipeline:
         from echo.memory.associative import associative_memory  # noqa: PLC0415
 
         # Embedded once: both stores need the same vector.
-        vector = await llm.embed_one(turn.user_input) or None
+        try:
+            vector = await asyncio.wait_for(
+                llm.embed_one(turn.user_input), timeout=_RECALL_EMBED_TIMEOUT_S
+            )
+        except TimeoutError:
+            logger.warning("Memory query embedding timed out; using word search")
+            vector = []
         n = settings.recall_results
         episodic, semantic = await asyncio.gather(
             self.episodic.retrieve_similar(turn.user_input, n_results=n, query_vector=vector),

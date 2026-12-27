@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 
 import chromadb
 from chromadb.config import Settings as ChromaSettings
+from chromadb.errors import ChromaError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -157,6 +160,29 @@ def get_collection(name: str) -> chromadb.Collection:
             name=name, metadata={"hnsw:space": "cosine"}
         )
     return _collections[name]
+
+
+def indexed_memory_heads(collection: chromadb.Collection) -> dict[str, str]:
+    """Get the first indexed chunk per memory, including legacy bare IDs."""
+    from echo.memory.chunker import memory_id_from_chunk_id
+
+    heads: dict[str, str] = {}
+    for cid in collection.get(include=[])["ids"]:
+        mid = memory_id_from_chunk_id(cid)
+        heads[mid] = min(cid, heads.get(mid, cid))
+    return heads
+
+
+async def existing_chunk_ids(name: str, candidates: Iterable[str | None]) -> set[str]:
+    ids = list({cid for cid in candidates if cid})
+    if not ids:
+        return set()
+    try:
+        result = await asyncio.to_thread(get_collection(name).get, ids=ids, include=[])
+    except (ChromaError, ValueError) as exc:
+        logger.warning("Cannot check indexed chunks for %s; using word search: %s", name, exc)
+        return set()
+    return set(result["ids"])
 
 
 def drop_collections(*names: str) -> None:

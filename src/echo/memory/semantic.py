@@ -14,16 +14,30 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from chromadb import Collection
-from sqlalchemy import Column, Float, Integer, String, Text, select
+from sqlalchemy import Column, Float, Integer, String, Text, select, update
 
-from echo.core.db import Base, get_collection, get_session_factory
+from echo.core.db import (
+    Base,
+    existing_chunk_ids,
+    get_collection,
+    get_session_factory,
+    indexed_memory_heads,
+)
 from echo.core.llm_client import llm
 from echo.core.types import MemoryEntry, MemoryType
-from echo.memory.chunker import chunk_ids, chunk_text, memory_id_from_chunk_id
+from echo.memory.chunker import (
+    chunk_ids,
+    chunk_index_from_id,
+    chunk_text,
+    memory_id_from_chunk_id,
+    saved_chunk,
+)
+from echo.memory.lexical import RECENT_MEMORY_LIMIT, rank
 
 logger = logging.getLogger(__name__)
 
 _COLLECTION_NAME = "semantic_memory"
+_index_write_lock = asyncio.Lock()
 
 # Identity rows are prepended to every retrieval; cap them so they cannot evict
 # the whole vector-search result set (see retrieve_similar).
@@ -73,11 +87,25 @@ class SemanticRow(Base):
     source_agent = Column(String, default="system")
 
 
+def _row_to_entry(row: SemanticRow) -> MemoryEntry:
+    return MemoryEntry(
+        id=row.id,
+        content=row.content,
+        memory_type=MemoryType.SEMANTIC,
+        salience=row.salience,
+        current_strength=row.current_strength,
+        decay_lambda=row.decay_lambda,
+        embedding_id=row.embedding_id,
+        tags=json.loads(row.tags or "[]"),
+        created_at=datetime.fromisoformat(row.created_at),
+        access_count=row.access_count,
+        source_agent=row.source_agent,
+        has_vector=bool(row.embedding_id),
+    )
+
+
 class SemanticMemoryStore:
     """Store general factual knowledge."""
-
-    # Class-level flag: run backfill once per server process
-    _backfill_done: bool = False
 
     @property
     def _collection(self) -> Collection:
@@ -146,7 +174,7 @@ class SemanticMemoryStore:
         else:
             logger.warning(
                 "Embedding failed for semantic memory %s — stored in SQLite only; "
-                "will be backfilled on next retrieve.",
+                "will be retried during index maintenance.",
                 entry_id[:8],
             )
 
@@ -174,30 +202,20 @@ class SemanticMemoryStore:
         )
 
     async def backfill_embeddings(self) -> int:
-        """Re-embed SQLite memories whose vectors are missing from ChromaDB.
-
-        Catches two cases:
-        1. embedding_id is set in SQLite but that ID is absent from ChromaDB
-           (old bug: store() always wrote embedding_id even on embed failure).
-        2. embedding_id is NULL (new behaviour after this fix).
-
-        Returns count of memories that were successfully backfilled.
-        """
-        chroma_ids: set[str] = set()
-        if self._collection.count() > 0:
-            result = self._collection.get(include=[])
-            chroma_ids = set(result["ids"])
-
+        """Re-embed SQLite memories whose vectors are missing from ChromaDB."""
         factory = get_session_factory()
-        async with factory() as session:
+        async with _index_write_lock, factory() as session:
             rows = (await session.execute(select(SemanticRow))).scalars().all()
+            indexed = await asyncio.to_thread(indexed_memory_heads, self._collection)
+            stale = [
+                {"id": row.id, "embedding_id": indexed.get(row.id)}
+                for row in rows if row.embedding_id != indexed.get(row.id)
+            ]
+            if stale:
+                await session.execute(update(SemanticRow), stale)
+                await session.commit()
 
-        orphans = [
-            r for r in rows
-            if (r.embedding_id and r.embedding_id not in chroma_ids)
-            or (not r.embedding_id)
-        ]
-
+        orphans = [r for r in rows if r.id not in indexed]
         if not orphans:
             logger.debug(
                 "backfill_embeddings: all %d memories have vectors, nothing to do",
@@ -206,51 +224,41 @@ class SemanticMemoryStore:
             return 0
 
         logger.info(
-            "backfill_embeddings: found %d orphan memories to re-embed (SQLite=%d, ChromaDB=%d)",
-            len(orphans), len(rows), len(chroma_ids),
+            "backfill_embeddings: found %d semantic memories missing from ChromaDB", len(orphans),
         )
         backfilled = 0
         for row in orphans:
             chunks = chunk_text(row.content)
             vectors = await llm.embed(chunks)
-            if not vectors or len(vectors) != len(chunks):
+            if not vectors:
+                break
+            if len(vectors) != len(chunks):
                 logger.warning(
                     "backfill: re-embed still failed for %s, skipping", row.id[:8]
                 )
                 continue
 
             ids_c = chunk_ids(row.id, len(chunks))
-            try:
-                self._collection.upsert(
-                    ids=ids_c,
-                    embeddings=vectors,
-                    documents=chunks,
-                    metadatas=[
-                        {"memory_id": row.id, "chunk_index": i, "salience": row.salience}
-                        for i in range(len(chunks))
-                    ],
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("backfill: ChromaDB upsert failed for %s: %s", row.id[:8], exc)
-                continue
-
-            for cid in ids_c:
-                chroma_ids.add(cid)
-
-            # Repair embedding_id in SQLite if it was None
-            if not row.embedding_id:
-                async with factory() as session:
-                    r = await session.get(SemanticRow, row.id)
-                    if r:
-                        r.embedding_id = ids_c[0]
-                        await session.commit()
-
-            backfilled += 1
-            logger.info(
-                "Backfilled embedding for %s: %s",
-                row.id[:8],
-                row.content[:60],
-            )
+            async with _index_write_lock, factory() as session:
+                r = await session.get(SemanticRow, row.id)
+                if r is None:
+                    continue
+                try:
+                    self._collection.upsert(
+                        ids=ids_c,
+                        embeddings=vectors,
+                        documents=chunks,
+                        metadatas=[
+                            {"memory_id": r.id, "chunk_index": i, "salience": r.salience}
+                            for i in range(len(chunks))
+                        ],
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("backfill: ChromaDB upsert failed for %s: %s", row.id[:8], exc)
+                    continue
+                r.embedding_id = ids_c[0]
+                await session.commit()
+                backfilled += 1
 
         logger.info(
             "backfill_embeddings: backfilled %d / %d orphan memories",
@@ -259,15 +267,8 @@ class SemanticMemoryStore:
         return backfilled
 
     async def retrieve_similar(self, query: str, n_results: int = 5, query_vector: list[float] | None = None) -> list[MemoryEntry]:
-        # Self-healing: backfill missing ChromaDB vectors on first call per process
-        if not SemanticMemoryStore._backfill_done:
-            SemanticMemoryStore._backfill_done = True
-            try:
-                await self.backfill_embeddings()
-            except Exception as exc:
-                logger.warning("backfill_embeddings failed during retrieve: %s", exc)
-
         loop = asyncio.get_event_loop()
+        factory = get_session_factory()
         entries: list[MemoryEntry] = []
 
         # Primary path: vector search in ChromaDB.
@@ -285,7 +286,7 @@ class SemanticMemoryStore:
             logger.warning("Semantic ChromaDB count failed: %s", exc)
             col_count = 0
         if col_count > 0:
-            vector = query_vector if query_vector else await llm.embed_one(query)
+            vector = query_vector if query_vector is not None else await llm.embed_one(query)
 
             if vector:
                 try:
@@ -294,7 +295,7 @@ class SemanticMemoryStore:
                         lambda: self._collection.query(
                             query_embeddings=[vector],
                             n_results=min(n_results * 3, col_count),
-                            include=["documents", "metadatas", "distances"],
+                            include=["metadatas", "distances"],
                         ),
                     )
                 except Exception as exc:  # noqa: BLE001
@@ -304,51 +305,64 @@ class SemanticMemoryStore:
                 # ChromaDB cosine space: distance = 1 - cosine_similarity (0 = identical, 2 = opposite).
                 # High-salience items (≥ 0.9, e.g. user identity facts) use a relaxed threshold
                 # so they are included even when the query wording differs from the stored text.
-                ids_c = results.get("ids", [[]])[0]
-                docs = results.get("documents", [[]])[0]
-                metas = results.get("metadatas", [[]])[0]
-                dists = results.get("distances", [[]])[0]
+                ids_c = (results.get("ids") or [[]])[0]
+                metas = (results.get("metadatas") or [[None] * len(ids_c)])[0]
+                dists = (results.get("distances") or [[]])[0]
 
                 # Deduplicate chunk results → keep the best-matching chunk per memory.
-                best_chunk: dict[str, tuple[str, dict, float]] = {}  # mem_id → (doc, meta, dist)
-                for chunk_id, doc, meta, dist in zip(ids_c, docs, metas, dists):
-                    sal = meta.get("salience", 0.5)
+                best_chunk: dict[str, tuple[str, float, float]] = {}
+                for chunk_id, meta, dist in zip(ids_c, metas, dists):
+                    metadata = meta or {}
+                    sal = metadata.get("salience", 0.5)
                     # Relax threshold for high-salience items (identity facts, user name, etc.)
                     max_dist = 0.75 if sal >= 0.9 else 0.5
                     if dist > max_dist:
                         continue
-                    mem_id = meta.get("memory_id") or memory_id_from_chunk_id(chunk_id)
+                    mem_id = metadata.get("memory_id") or memory_id_from_chunk_id(chunk_id)
                     if mem_id not in best_chunk or dist < best_chunk[mem_id][2]:
-                        best_chunk[mem_id] = (doc, meta, dist)
+                        best_chunk[mem_id] = (chunk_id, sal, dist)
 
                 # Sort by combined score: 70% cosine similarity + 30% stored salience.
                 # This ensures high-salience identity facts (e.g. user name, salience=0.95)
                 # rank above incidentally-close but lower-salience memories.
-                sorted_chunks = sorted(
-                    best_chunk.values(),
-                    key=lambda x: (1.0 - x[2]) * 0.7 + x[1].get("salience", 0.5) * 0.3,
+                ranked_ids = sorted(
+                    best_chunk,
+                    key=lambda mid: (1.0 - best_chunk[mid][2]) * 0.7 + best_chunk[mid][1] * 0.3,
                     reverse=True,
                 )
-                for doc, meta, _dist in sorted_chunks:
-                    entries.append(
-                        MemoryEntry(
-                            content=doc,
-                            memory_type=MemoryType.SEMANTIC,
-                            salience=meta.get("salience", 0.5),
-                        )
-                    )
+                if ranked_ids:
+                    async with factory() as session:
+                        rows = (await session.scalars(
+                            select(SemanticRow).where(SemanticRow.id.in_(ranked_ids))
+                        )).all()
+                    live = {row.id: row for row in rows}
+                    for mid in ranked_ids:
+                        if mid in live:
+                            entry = _row_to_entry(live[mid])
+                            entry.recall_excerpt = saved_chunk(entry.content, best_chunk[mid][0])
+                            entries.append(entry)
 
-        # Safety fallback 1: Always inject user_identity tagged entries so the user's
-        # name and other critical facts are never missing from context regardless of
-        # cosine distance (the query phrasing may differ greatly from the stored text).
-        # Capped at _MAX_IDENTITY_INJECTED: these are inserted at the front and the
-        # function returns entries[:n_results], so injecting five of them (which one
-        # Telegram user per stored name/@username easily produces) pushed every
-        # vector-search hit out of the returned slice and killed semantic recall.
-        existing_contents = {e.content for e in entries}
+        async with factory() as session:
+            stmt = select(SemanticRow).order_by(SemanticRow.created_at.desc()).limit(
+                RECENT_MEMORY_LIMIT
+            )
+            rows = (await session.scalars(stmt)).all()
+        vector_ids = {e.id for e in entries}
+        indexed = await existing_chunk_ids(
+            _COLLECTION_NAME, (r.embedding_id for r in rows if r.id not in vector_ids)
+        ) if entries else set()
+        candidates = [
+            _row_to_entry(r) for r in rows if r.id not in vector_ids and r.embedding_id not in indexed
+        ]
+        lexical = rank(query, candidates, 1 if entries else n_results)
+
+        # Keep the best match of each kind ahead of generic identity facts.
+        preferred = lexical[:1] + entries[:1]
+        remaining = lexical[1:] + entries[1:]
+        preferred_ids = {e.id for e in preferred}
         reserve = min(_MAX_IDENTITY_INJECTED, max(1, n_results // 2))
+        identities: list[MemoryEntry] = []
         try:
-            factory = get_session_factory()
             async with factory() as session:
                 identity_rows = (
                     await session.execute(
@@ -359,47 +373,13 @@ class SemanticMemoryStore:
                     )
                 ).scalars().all()
             for row in identity_rows:
-                if row.content not in existing_contents:
-                    entries.insert(0, MemoryEntry(  # inject at front so they're always within n_results
-                        id=row.id,
-                        content=row.content,
-                        memory_type=MemoryType.SEMANTIC,
-                        salience=row.salience,
-                        tags=json.loads(row.tags or "[]"),
-                    ))
-                    existing_contents.add(row.content)
+                if row.id not in preferred_ids:
+                    identities.append(_row_to_entry(row))
         except Exception as _ie:  # noqa: BLE001
             logger.warning("user_identity injection failed: %s", _ie)
 
-        # Safety fallback 2: SQLite rows still missing a vector (embedding keeps failing)
-        # Include high-salience ones so identity facts are never silently lost.
-        if len(entries) < n_results:
-            factory = get_session_factory()
-            async with factory() as session:
-                stmt = (
-                    select(SemanticRow)
-                    .where(SemanticRow.embedding_id.is_(None))
-                    .where(SemanticRow.salience >= 0.7)
-                    .order_by(SemanticRow.salience.desc())
-                    .limit(n_results - len(entries))
-                )
-                still_orphaned = (await session.execute(stmt)).scalars().all()
-            existing = {e.content for e in entries}
-            for row in still_orphaned:
-                if row.content not in existing:
-                    entries.append(
-                        MemoryEntry(
-                            id=row.id,
-                            content=row.content,
-                            memory_type=MemoryType.SEMANTIC,
-                            salience=row.salience,
-                            current_strength=row.current_strength,
-                            decay_lambda=row.decay_lambda,
-                            tags=json.loads(row.tags or "[]"),
-                        )
-                    )
-
-        return entries[:n_results]
+        identity_ids = {e.id for e in identities}
+        return (preferred + identities + [e for e in remaining if e.id not in identity_ids])[:n_results]
 
     def count(self) -> int:
         return self._collection.count()
@@ -410,23 +390,7 @@ class SemanticMemoryStore:
         async with factory() as session:
             stmt = select(SemanticRow).limit(limit)
             rows = (await session.execute(stmt)).scalars().all()
-        return [
-            MemoryEntry(
-                id=r.id,
-                content=r.content,
-                memory_type=MemoryType.SEMANTIC,
-                salience=r.salience,
-                current_strength=r.current_strength,
-                decay_lambda=r.decay_lambda,
-                embedding_id=r.embedding_id,
-                tags=json.loads(r.tags or "[]"),
-                created_at=datetime.fromisoformat(r.created_at),
-                access_count=r.access_count,
-                source_agent=r.source_agent,
-                has_vector=bool(r.embedding_id),  # embedding_id is set only when stored
-            )
-            for r in rows
-        ]
+        return [_row_to_entry(r) for r in rows]
 
     async def get_all_chunks(
         self,
@@ -458,8 +422,9 @@ class SemanticMemoryStore:
             embeds: list = _emb_raw if _emb_raw is not None else []
 
             for cid, doc, meta, emb in zip(ids_c, docs, metas, embeds):
-                mem_id: str = meta.get("memory_id") or memory_id_from_chunk_id(cid)
-                chunk_idx: int = int(meta.get("chunk_index", 0))
+                metadata = meta or {}
+                mem_id: str = metadata.get("memory_id") or memory_id_from_chunk_id(cid)
+                chunk_idx = chunk_index_from_id(cid) or 0
                 emb_list: list[float] = list(emb) if emb is not None else []
                 chroma_by_mem[mem_id].append(
                     {
@@ -528,32 +493,20 @@ class SemanticMemoryStore:
         Returns True if the row existed and was deleted, False otherwise.
         """
         factory = get_session_factory()
-        async with factory() as session:
+        async with _index_write_lock, factory() as session:
             row = await session.get(SemanticRow, memory_id)
             if row is None:
                 return False
-            content_snippet = row.content[:60]
 
-        # Delete from ChromaDB first — if this fails, SQLite row stays intact (no orphan vector).
-        # Delete by metadata rather than by embedding_id: a chunked memory has one
-        # vector per chunk ("<uuid>__chunk_00…NN") but only chunk_00 is recorded in
-        # SQLite, so deleting by id would leave chunks 01…NN in the collection —
-        # and retrieve_similar() serves the Chroma document, so the "deleted" text
-        # would keep being injected into prompts forever.
-        try:
-            self._collection.delete(where={"memory_id": memory_id})
-            # Legacy vectors predate chunk metadata and are keyed by the bare id.
-            self._collection.delete(ids=[memory_id])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("ChromaDB delete failed for %s: %s", memory_id[:8], exc)
+            try:
+                self._collection.delete(where={"memory_id": memory_id})
+                self._collection.delete(ids=[memory_id])  # legacy memories
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("ChromaDB delete failed for %s: %s", memory_id[:8], exc)
+            await session.delete(row)
+            await session.commit()
 
-        async with factory() as session:
-            row = await session.get(SemanticRow, memory_id)
-            if row is not None:
-                await session.delete(row)
-                await session.commit()
-
-        logger.info("Deleted semantic memory %s: %s…", memory_id[:8], content_snippet)
+        logger.info("Deleted semantic memory %s", memory_id[:8])
         return True
 
     # ------------------------------------------------------------------

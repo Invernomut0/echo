@@ -4,9 +4,8 @@ MemKernel turns each exchange into short facts, corrects the ones that change an
 everything inside a file of fixed size. It runs inside this process: ECHO lends it the
 configured chat model for the extraction, two small local models do the search.
 
-ECHO's own stores keep being written, because reflection, dreams and the dashboards read
-them. They also answer whenever MemKernel cannot: models not downloaded, package missing,
-extraction failing or far behind.
+ECHO's own stores keep being written. They supplement MemKernel's facts at recall and
+also answer when the models are not downloaded, the package is missing, or extraction lags.
 """
 
 from __future__ import annotations

@@ -224,10 +224,9 @@ export async function fetchVectorStatus(): Promise<VectorStoreStatus> {
   return r.json()
 }
 
-/** Rebuild the vector index from the stored memories. */
-export async function reindexMemories(): Promise<{ backend: string | null; embedded: Record<string, number> }> {
-  const r = await apiFetch(`${BASE}/memory/reindex`, { method: 'POST' })
-  if (!r.ok) throw new Error(`reindex: ${r.status}`)
+export async function repairMemoryIndex(): Promise<{ embedded: Record<string, number> }> {
+  const r = await apiFetch(`${BASE}/memory/repair`, { method: 'POST' })
+  if (!r.ok) throw new Error(`memory-repair: ${r.status}`)
   return r.json()
 }
 

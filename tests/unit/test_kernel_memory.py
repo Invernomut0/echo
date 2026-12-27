@@ -180,7 +180,11 @@ async def test_the_pipeline_uses_the_facts(db, monkeypatch):
     async def recall(*_a):
         return [fact]
 
+    async def no_vector(*_a):
+        return []
+
     monkeypatch.setattr("echo.core.pipeline.kernel_memory.recall", recall)
+    monkeypatch.setattr(kernel.llm, "embed_one", no_vector)
     turn = Turn("dove vivo?", [])
     await CognitivePipeline()._recall(turn)
     assert turn.memories == [fact]

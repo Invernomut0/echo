@@ -125,6 +125,22 @@ def memory_id_from_chunk_id(chunk_id: str) -> str:
     return chunk_id[:idx] if idx != -1 else chunk_id
 
 
+def chunk_index_from_id(chunk_id: str) -> int | None:
+    _, separator, index = chunk_id.rpartition("__chunk_")
+    if not separator or not index.isdecimal():
+        return None
+    return int(index)
+
+
+def saved_chunk(content: str, chunk_id: str) -> str | None:
+    """Get the matching chunk from the saved text, not a copy held in the index."""
+    index = chunk_index_from_id(chunk_id)
+    if index is None:
+        return None
+    chunks = chunk_text(content)
+    return chunks[index] if index < len(chunks) else None
+
+
 # ── Internal helpers ──────────────────────────────────────────────────────────
 
 # Split AFTER a sentence-terminating character followed by whitespace or a

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMemories, useVectorStatus, useSemanticMemories, useChunks } from '../hooks'
-import { reindexMemories, type ChunkItem, type MemoryItem, type MemoryWithChunks } from '../api'
+import { repairMemoryIndex, type ChunkItem, type MemoryItem, type MemoryWithChunks } from '../api'
 import { fmtNumber, fmtPercent, fmtWhen } from '../lib/format'
 import { KpiTile, Meter, Notice } from './ui'
 
@@ -184,12 +184,12 @@ function MemoryChunksCard({ mem }: { mem: MemoryWithChunks }) {
 export default function VectorMemoriesPanel() {
   const [tab, setTab] = useState<PanelTab>('episodic')
   const [query, setQuery] = useState('')
-  const [reindexing, setReindexing] = useState(false)
+  const [repairing, setRepairing] = useState(false)
   const [message, setMessage] = useState('')
 
-  const index = useVectorStatus()
-  const { memories: episodic, total } = useMemories(100)
-  const semanticData = useSemanticMemories(100)
+  const { status: index, refresh: refreshIndex } = useVectorStatus()
+  const { memories: episodic, total, refresh: refreshEpisodes } = useMemories(100)
+  const { data: semanticData, refresh: refreshKnowledge } = useSemanticMemories(100)
   const { data: chunksData, loading: chunksLoading } = useChunks(tab === 'chunks')
 
   const lists: Record<Exclude<PanelTab, 'chunks'>, { items: MemoryItem[]; empty: string }> = {
@@ -207,24 +207,25 @@ export default function VectorMemoriesPanel() {
   const q = query.trim().toLowerCase()
   const list = tab === 'chunks' ? null : lists[tab]
   const found = list?.items.filter((m) => `${m.content} ${m.tags.join(' ')}`.toLowerCase().includes(q)) ?? []
-  const indexed = (items: MemoryItem[]) => items.length ? items.filter((m) => m.has_vector).length / items.length : null
-  const episodesIndexed = indexed(episodic)
-  const knowledgeIndexed = indexed(semanticData?.items ?? [])
-  const complete = (episodesIndexed ?? 1) === 1 && (knowledgeIndexed ?? 1) === 1
+  const episodesIndexed = index?.episodic_sqlite_count ? index.episodic_coverage_pct / 100 : null
+  const knowledgeIndexed = index?.semantic_sqlite_count ? index.semantic_coverage_pct / 100 : null
+  const incomplete = index && (index.episodic_vector_count < index.episodic_sqlite_count
+    || index.semantic_vector_count < index.semantic_sqlite_count)
 
-  const reindex = async () => {
-    setReindexing(true)
+  const repairIndex = async () => {
+    setRepairing(true)
     setMessage('')
     try {
-      const r = await reindexMemories()
+      const r = await repairMemoryIndex()
+      await Promise.all([refreshIndex(), refreshEpisodes(), refreshKnowledge()])
       const count = Object.values(r.embedded).reduce((sum, n) => sum + n, 0)
       setMessage(count
-        ? `Indice ricostruito: ${count} ricordi.`
-        : 'Indice non ricostruito: il servizio che indicizza i ricordi non risponde.')
+        ? `Ricordi aggiunti all’indice: ${count}.`
+        : 'Nessun ricordo aggiunto. Se l’indice è incompleto, controlla il modello di embedding.')
     } catch {
-      setMessage('Indice non ricostruito: il backend non risponde.')
+      setMessage('Impossibile riparare l’indice. Riprova o controlla i log di ECHO.')
     } finally {
-      setReindexing(false)
+      setRepairing(false)
     }
   }
 
@@ -238,9 +239,9 @@ export default function VectorMemoriesPanel() {
           <KpiTile label="Conoscenze ricercabili" value={fmtPercent(knowledgeIndexed)} note="ritrovate per significato" />
         </div>
       )}
-      {(!complete || message) && (
-        <Notice tone="warning" action={<button className="btn" onClick={reindex} disabled={reindexing}>{reindexing ? 'Ricostruzione…' : 'Ricostruisci l’indice'}</button>}>
-          {message || 'Alcuni ricordi non sono nell’indice: ECHO non li ritrova quando risponde.'}
+      {(incomplete || repairing || message) && (
+        <Notice tone="warning" action={(incomplete || repairing) && <button className="btn" onClick={repairIndex} disabled={repairing}>{repairing ? 'Riparazione…' : 'Ripara l’indice'}</button>}>
+          {message || 'Alcuni ricordi sono salvati ma non indicizzati. ECHO può ancora cercare per parole e riprova a indicizzarli durante il consolidamento.'}
         </Notice>
       )}
 

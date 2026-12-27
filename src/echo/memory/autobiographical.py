@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -9,7 +10,7 @@ from datetime import datetime, timezone
 from chromadb import Collection
 from sqlalchemy import Column, Float, String, Text, select
 
-from echo.core.db import Base, get_collection, get_session_factory
+from echo.core.db import Base, get_collection, get_session_factory, indexed_memory_heads
 from echo.core.llm_client import llm
 from echo.core.types import MemoryEntry, MemoryType
 from echo.memory.chunker import chunk_ids, chunk_text, memory_id_from_chunk_id
@@ -93,17 +94,23 @@ class AutobiographicalMemoryStore:
         )
 
     async def re_embed_missing(self) -> int:
-        """Embed the entries that have no vector yet. Returns how many succeeded."""
-        async with get_session_factory()() as session:
-            rows = (
-                await session.execute(select(AutobioRow).where(AutobioRow.embedding_id.is_(None)))
-            ).scalars().all()
-            for done, row in enumerate(rows):
+        """Repair entries missing from ChromaDB. Returns how many succeeded."""
+        factory = get_session_factory()
+        async with factory() as session:
+            rows = (await session.scalars(select(AutobioRow))).all()
+        indexed = await asyncio.to_thread(indexed_memory_heads, self._collection)
+        done = 0
+        for row in rows:
+            if row.id in indexed:
+                continue
+            try:
                 chunks = chunk_text(row.content)
                 vectors = await llm.embed(chunks)
                 if not vectors:
-                    await session.commit()
-                    return done
+                    break
+                if len(vectors) != len(chunks):
+                    logger.warning("Re-embed returned an incomplete batch for %s", row.id[:8])
+                    continue
                 ids_c = chunk_ids(row.id, len(chunks))
                 self._collection.upsert(
                     ids=ids_c,
@@ -115,9 +122,16 @@ class AutobiographicalMemoryStore:
                         for i in range(len(chunks))
                     ],
                 )
-                row.embedding_id = ids_c[0]
-            await session.commit()
-        return len(rows)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Autobiographical vector repair failed for %s: %s", row.id[:8], exc)
+                continue
+            async with factory() as session:
+                current = await session.get(AutobioRow, row.id)
+                if current is not None:
+                    current.embedding_id = ids_c[0]
+                    await session.commit()
+                    done += 1
+        return done
 
     async def get_narrative(self, chapter: str | None = None) -> list[MemoryEntry]:
         factory = get_session_factory()

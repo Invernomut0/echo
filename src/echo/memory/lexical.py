@@ -1,8 +1,4 @@
-"""Search by words, for when no embedding model answers.
-
-Worse than comparing meanings, but the alternative was remembering nothing: without
-vectors ECHO recalled 3 facts out of 13 that it had been told minutes before.
-"""
+"""Search by words when vector search doesn't cover a memory."""
 
 from __future__ import annotations
 
@@ -12,6 +8,7 @@ from collections import Counter
 
 from echo.core.types import MemoryEntry
 
+RECENT_MEMORY_LIMIT = 400
 _STEM = 5  # enough to join "allergica" and "allergie" without a dictionary
 _COMMON = frozenset(
     "come cosa quale quali quando quanto quanti dove sono siamo hai avere essere della delle "
@@ -38,3 +35,14 @@ def rank(query: str, entries: list[MemoryEntry], limit: int) -> list[MemoryEntry
     ]
     scored.sort(key=lambda item: item[:2], reverse=True)
     return [entry for _, _, entry in scored[:limit]]
+
+
+def excerpt(query: str, text: str) -> str:
+    """Keep the most relevant part of a recall hit under the prompt's size limit."""
+    limit = 300
+    if len(text) <= limit:
+        return text
+    wanted = _stems(query)
+    step = limit // 2
+    windows = (text[start:start + limit] for start in range(0, len(text) - step, step))
+    return max(windows, key=lambda window: len(wanted & _stems(window)))

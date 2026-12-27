@@ -19,7 +19,8 @@ from echo.agents.social_self import SocialSelfAgent
 from echo.core.config import settings
 from echo.core.llm_client import llm
 from echo.core.turn_steps import Step, agent_thinking, clip
-from echo.core.types import AgentRole, MetaState, WorkspaceSnapshot
+from echo.core.types import AgentRole, MemoryType, MetaState, WorkspaceSnapshot
+from echo.memory.lexical import excerpt
 
 logger = logging.getLogger(__name__)
 
@@ -454,19 +455,28 @@ def _trim_history(
     return trimmed
 
 
-def _fmt_memories(context: dict[str, Any] | None) -> str:
+def _fmt_memories(context: dict[str, Any] | None, query: str) -> str:
     """Format retrieved memories into a concise block for the synthesis prompt."""
     if not context:
         return "(none)"
     entries = context.get("memories") or []
     if not entries:
         return "(none)"
-    # MemKernel's facts are one line each and already ranked; whole exchanges are long.
-    limit = 14 if entries[0].source_agent == "memkernel" else 5
-    lines = []
-    for i, e in enumerate(entries[:limit], 1):
-        lines.append(f"{i}. {e.content[:300]}")
-    return "\n".join(lines)
+    facts = [entry for entry in entries if entry.source_agent == "memkernel"]
+    own = [entry for entry in entries if entry.source_agent != "memkernel"]
+    episodes = [entry for entry in own if entry.memory_type == MemoryType.EPISODIC]
+    semantic = [entry for entry in own if entry.memory_type != MemoryType.EPISODIC]
+    if facts:
+        # Leave room for both native stores without displacing MemKernel's top facts.
+        native = semantic[:4] + episodes[:2]
+        selected = facts[:14 - len(native)] + native
+    else:
+        first = semantic[:5 - min(2, len(episodes))]
+        selected = first + episodes[:5 - len(first)]
+    return "\n".join(
+        f"{i}. {excerpt(query, entry.recall_excerpt or entry.content)}"
+        for i, entry in enumerate(selected, 1)
+    )
 
 
 def _fmt_in_mind(context: dict[str, Any] | None) -> str:
@@ -559,7 +569,7 @@ def _render_synthesis(
     return _SYNTHESIS_TEMPLATE.format(
         user_input=user_input,
         beliefs=_fmt_beliefs(context, user_input),
-        memories=_fmt_memories(context),
+        memories=_fmt_memories(context, user_input),
         wiki=_fmt_wiki(context),
         in_mind=_fmt_in_mind(context),
         deliberations=deliberations,

@@ -5,6 +5,15 @@ Format: [version] — date, grouped by category.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Missing memory vectors are repaired at startup and during consolidation without resetting a
+  healthy index. Coverage counts indexed memories, not individual chunks.
+- The answer can use episodes and semantic memories even when MemKernel returns facts. Recent
+  unindexed memories can match by words alongside vector results.
+
 ## [0.8.0] — 2026-12-27
 
 ### Added

@@ -300,6 +300,7 @@ class ConsolidationPhase:
                 exact duplicates and mark weak memories as dormant.
         """
         report = ConsolidationReport(started_at=datetime.now(timezone.utc))
+        from echo.memory.reindex import repair_missing_vectors
 
         # 1. Load all active episodic memories
         memories = await self._episodic.get_all(limit=500)
@@ -307,6 +308,7 @@ class ConsolidationPhase:
         logger.info("Consolidation: processing %d episodic memories", len(memories))
 
         if not memories:
+            report.re_embedded = (await repair_missing_vectors())["episodic"]
             report.finished_at = datetime.now(timezone.utc)
             return report
 
@@ -357,10 +359,7 @@ class ConsolidationPhase:
         sem_pairs, sem_pruned = await self._dedup_semantic(hard_prune=prune)
 
         # 5. Back-fill vectors for memories missing embeddings
-        re_embedded = await self._episodic.re_embed_missing()
-        if re_embedded:
-            logger.info("Re-embedded %d memories that were missing vectors", re_embedded)
-        report.re_embedded = re_embedded
+        report.re_embedded = (await repair_missing_vectors())["episodic"]
 
         # 6. Very high salience → autobiographical note
         very_high = [m for m in high_salience if m.salience >= 0.85 and m.self_relevance >= 0.7]
@@ -417,7 +416,7 @@ class ConsolidationPhase:
             report.memories_promoted,
             "pruned" if prune else "dormant",
             report.memories_pruned,
-            re_embedded,
+            report.re_embedded,
             total_deduped, ep_pruned, sem_pruned,
             len(report.patterns_found),
         )

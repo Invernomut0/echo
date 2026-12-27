@@ -12,8 +12,9 @@ ECHO maintains three distinct memory stores, each serving a different cognitive 
 seconds after an exchange, the chat model turns it into short facts with their origin; later ones
 replace those they contradict. Two small local models search them.
 
-- **Fallback.** The stores below are always written. They answer when MemKernel is not ready, is
-  empty, is failing or has more than three exchanges to read.
+- **Combined recall.** The stores below are searched alongside MemKernel. Its top facts keep
+  priority, but the answer leaves room for both episodes and semantic memories. If MemKernel is
+  unavailable, empty, or behind, ECHO still searches its own stores.
 - **Restart.** `last_exchange.json` marks the last exchange stored. Later ones are read again from
   the episodic memory, so a crash or a switched-off model loses nothing. At most 100 are replayed.
 - **Tools.** Results of external tools are kept as tool facts and never as the user's words.
@@ -103,7 +104,8 @@ Episodic memory records every interaction ECHO has. Each entry captures the conv
 ### Lifecycle Flags
 
 - `is_dormant`: set by the light consolidation phase when a memory has not been accessed recently. Dormant memories are candidates for compression or deletion. Cleared automatically when a memory is retrieved.
-- `has_vector`: set to `True` only when ChromaDB embedding succeeded. Memories without vectors cannot be retrieved via semantic similarity — they are reachable only by direct ID lookup.
+- `has_vector`: records whether ChromaDB embedding succeeded. If an episode has no vector,
+  it can still be found by matching words in recent active memories.
 
 ### ChromaDB Dimension Mismatch Handling
 
@@ -233,7 +235,13 @@ The `/api/memory/vectors` endpoint reports coverage:
 }
 ```
 
-Coverage below 100% indicates memories stored before the embedding model was available, or that were affected by dimension mismatch. These memories are still accessible via direct ID or full-text listing, but will not appear in similarity search results.
+Coverage counts each saved memory once, even if it has multiple chunks in ChromaDB.
+At startup and during consolidation, ECHO checks for memories that are absent from the
+index and tries to embed them using the pinned model. This preserves vectors that already
+exist. Until repair succeeds, recent episodes and semantic memories can still match by words.
+The memory page uses the same coverage figures and offers **Ripara l’indice**
+(`POST /api/memory/repair`) to fill gaps without rebuilding the index. Use
+`POST /api/memory/reindex` only to rebuild with a different model.
 
 ---
 

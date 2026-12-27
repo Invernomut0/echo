@@ -178,24 +178,21 @@ export function useHeartbeat(active: boolean) {
 export function useVectorStatus() {
   const [status, setStatus] = useState<VectorStoreStatus | null>(null)
 
-  useEffect(() => {
-    const load = () => fetchVectorStatus().then(setStatus).catch(() => {})
-    load()
-    const id = setInterval(load, 5000)
-    return () => clearInterval(id)
-  }, [])
+  const refresh = useCallback(() => fetchVectorStatus().then(setStatus).catch(() => {}), [])
+  usePoll(refresh, 5000)
 
-  return status
+  return { status, refresh }
 }
 
 export function useSemanticMemories(limit = 50) {
   const [data, setData] = useState<{ total: number; items: MemoryItem[] } | null>(null)
 
+  const refresh = useCallback(() => fetchSemanticMemories(limit).then(setData).catch(() => {}), [limit])
   useEffect(() => {
-    fetchSemanticMemories(limit).then(setData).catch(() => {})
-  }, [limit])
+    void refresh()
+  }, [refresh])
 
-  return data
+  return { data, refresh }
 }
 
 export function useChunks(active: boolean) {
