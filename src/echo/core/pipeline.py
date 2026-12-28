@@ -208,6 +208,9 @@ class CognitivePipeline:
         register_evolution_tools(mcp_manager)
         await evolution.startup(self)
         from echo.autonomy.engine import autonomy
+        from echo.autonomy.tools import register_care_tools
+
+        register_care_tools(mcp_manager, self)
 
         await autonomy.start(self)
         self._ready = True
@@ -266,7 +269,10 @@ class CognitivePipeline:
 
         from echo.autonomy.engine import autonomy
 
+        from echo.autonomy import tools as care_tools
+
         await autonomy.stop()
+        await care_tools.stop()
         await evolution.stop()
         await harness.stop()
         await self.cron.shutdown()

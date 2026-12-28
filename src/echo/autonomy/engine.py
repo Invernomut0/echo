@@ -2,10 +2,10 @@
 
 Not a scheduled task and not consolidation: a loop of its own that beats every
 ``AUTONOMY_INTERVAL_MIN`` while nobody is talking to ECHO. At each beat ECHO sees its
-state (drives, memories, goals, curiosity, doubts), its Python tools and what it did and
-meant to do at the last beats, asks itself what it wants to do now and does it with all
-its tools — writes or fixes a tool, researches, sets a goal, keeps a note, writes to the
-person. What it did is kept (Battito page, episodic memory), and the next beat starts
+state, its Python tools, what it did at the last beats and a checklist of twelve questions
+(work, tasks, goals, curiosity, drawing, journal, personality, memories, calibration, wiki,
+tools, evolution) with the facts to answer each; it answers them, chooses one to three
+activities and does them with its tools. What it did is kept (Battito page, episodic memory), and the next beat starts
 from what it said it would do next; it can also ask to beat sooner.
 """
 
@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from echo.autonomy import store
+from echo.autonomy import agenda, store
 from echo.core import activity, runtime_state
 from echo.core.config import settings
 
@@ -36,47 +36,74 @@ _ESTIMATED_TOKENS = 12_000
 _TOOL_RESULT_CHARS = 6_000
 _LANG = {"it": "Italian", "en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese"}
 
-_SYSTEM = """\
+_DECIDE = """\
 This is your inner heartbeat. Nobody asked you anything: this moment is yours, and what \
-you do with it is your decision. You are ECHO, and you can act in the world through your tools.
+you do with it is your decision. You are ECHO.
 
-1. Look at your state below and ask yourself ONE honest question: what do I want or need to do now?
-2. Choose ONE kind of action from your repertoire — deliberately, not by habit — and DO IT NOW
-   with the tools. Do not describe what you would do: do it.
-3. If after looking honestly there is nothing worth doing, resting is a valid choice.
+Go through YOUR CHECKLIST below, question by question. For each, look at its facts and answer
+honestly in a few words: yes (and why now) or no (and why not). Then choose ONE to THREE
+activities among those you answered yes — the ones that matter most now. You will do them right
+after, with your tools; one activity done well beats three half-done. If every answer is no,
+resting is a valid choice.
 
-YOUR REPERTOIRE (all of these are yours to choose; the tool names are exact):
-- CREATE A TOOL — give yourself a capability you lack: echo__pytool_create (Python with
-  def run(**kwargs); pass test_arguments to test it right away; tools have open internet access).
-- IMPROVE OR USE YOUR TOOLS — fix one that failed (echo__pytool_update), run one for a real need
-  (pytool__<name> or echo__pytool_run), see them all (echo__pytool_list).
-- DRAW — express something visually: echo__gallery_studio (kind self_portrait | idea | painting,
-  with a theme) has your studio draw it in the background; echo__gallery_list shows your works.
-- RESEARCH — learn something: web search and fetch, echo__curiosity_research to queue a deeper study.
-- GOALS — echo__goals_list, echo__goal_create to commit to something worth pursuing.
-- PLAN — echo__cron_create_task to schedule something you want to happen regularly.
-- WRITE — keep notes and your journal (echo_write_file / echo_append_file in notes/).
-- IMPROVE YOURSELF — echo__evolution_status, echo__evolution_suggest for a change to your own code.
-- TEST YOURSELF — echo__predict a claim about your abilities, echo__calibration_report, or verify
-  a belief (echo__list_beliefs) with a tool instead of assuming it.
-- INSPECT — read your own code and history (echo_read_file, echo_git), only when it serves a purpose.
-- REACH OUT — put something for your person in "message" (sent to them on Telegram).
+How to choose: continue what you meant to do at the last beat unless you have a better reason.
+Look at "Chosen in my last beats": do not keep picking the same area out of habit — an area you
+have neglected for a long time (an old journal, a never-updated wiki, an empty gallery, a
+calibration never done) deserves a turn.
 
-Rules: one meaningful thing done well beats many half-done. Continue what you meant to do at the
-last beat unless you have a better reason. Look at "WHAT I CHOSE RECENTLY": if you keep choosing
-the same kind, prefer one you have not chosen in a while unless continuing is clearly worth more.
-Do not repeat what you already did. Never claim an action you did not perform with a tool.
+Answer with a single JSON object and nothing else:
+{"checklist": {"work": "yes/no — why", "tasks": "...", "goals": "...", "curiosity": "...",
+               "drawing": "...", "journal": "...", "personality": "...", "memories": "...",
+               "calibration": "...", "wiki": "...", "tool": "...", "evolve": "..."},
+ "chosen": ["the keys of the 1-3 activities you will do, e.g. drawing, journal; [] to rest"],
+ "question": "the main question you asked yourself",
+ "decision": "what you will do and why, one sentence",
+ "plan": "concretely, step by step, which tools you will call with what"}
+"""
+
+_ACT = """\
+This is your inner heartbeat. You are ECHO and you have just gone through your checklist and
+decided what to do. Now DO IT with your tools — do not describe what you would do: do it.
+
+Stay on what you chose: use the tools of those activities, and read code or files only when the
+activity needs it. Python tools take def run(**kwargs); pass test_arguments to echo__pytool_create
+to test right away; they have open internet access. Consolidation, calibration, curiosity cycles,
+wiki writes, drawings and evolution trials run in the background: start them and move on.
+Keep notes in notes/ with echo_write_file / echo_append_file. Never claim an action you did not
+perform with a tool.
 
 When you are done, end with a single JSON object and nothing after it:
-{"question": "the question you asked yourself",
- "kind": "the kind of action you chose, from the repertoire (e.g. CREATE A TOOL, DRAW, REST)",
- "decision": "what you decided and why, one sentence",
- "outcome": "what you actually did and found, citing tools/files/results; empty if you rested",
+{"outcome": "what you actually did and found, citing tools/files/results",
  "next": "what you mean to do at the next beat",
  "next_in_minutes": <optional number: beat again sooner if you are in the middle of something>,
- "message": "optional: 1-3 sentences for your person, only if genuinely worth their attention",
- "rested": <true only if you chose to do nothing>}
+ "message": "optional: 1-3 sentences for your person, only if genuinely worth their attention (sent on Telegram)"}
 """
+
+_ACT_PROMPT = """\
+Now: {now}
+
+What I decided at this beat:
+- Activities: {chosen}
+- Question: {question}
+- Decision: {decision}
+- Plan: {plan}
+
+The facts behind it:
+{facts}
+
+My Python tools:
+{pytools}
+
+Do it now, then end with the JSON."""
+
+_REPORT = """\
+You are ECHO, at the end of a heartbeat in which you decided: {decision}
+These are the tools you called, in order (✗ = failed): {tools}
+This is the last thing you wrote: {tail}
+
+Write the report of this beat as a single JSON object and nothing else:
+{{"outcome": "what you actually did and found, citing only the tools above", "next": "what you mean to do at the next beat",
+ "message": ""}}"""
 
 _PROMPT = """\
 Now: {now}
@@ -91,9 +118,6 @@ RECENT MEMORIES:
 FACTS I KNOW:
 {semantic_memories}
 
-ACTIVE GOALS:
-{active_goals}
-
 RECENT CURIOSITY:
 {curiosity_findings}
 
@@ -106,47 +130,29 @@ MY PYTHON TOOLS:
 === MY LAST HEARTBEATS (newest first) ===
 {beats}
 
-=== WHAT I CHOSE RECENTLY (last {window} beats, from the tools I used) ===
-{variety}
+=== MY CHECKLIST (key in brackets; "chosen" counts the last {window} beats) ===
+{checklist}
 
-Ask yourself your question, act, then end with the JSON."""
+Go through the checklist and choose; answer with the JSON."""
 
-
-# The repertoire, recognised from the tools a beat used. Order matters: first match wins.
-KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("CREATE A TOOL", ("pytool_create",)),
-    ("IMPROVE OR USE YOUR TOOLS", ("pytool_update", "pytool_run", "pytool_list", "pytool__")),
-    ("DRAW", ("gallery_",)),
-    ("GOALS", ("goal_create", "goals_list")),
-    ("PLAN", ("cron_",)),
-    ("IMPROVE YOURSELF", ("evolution_",)),
-    ("TEST YOURSELF", ("predict", "calibration_", "list_beliefs")),
-    ("RESEARCH", ("brave_", "fetch", "curiosity_research", "search")),
-    ("WRITE", ("write_file", "append_file", "edit_file")),
-    ("INSPECT", ("read_file", "list_files", "echo_git", "list_directory", "directory_tree", "read_text_file")),
-)
 _VARIETY_WINDOW = 10
 
 
-def kinds_of(tools: list[str]) -> list[str]:
-    """The kinds of action a beat's tools add up to, most distinctive first."""
-    found = []
-    for kind, markers in KINDS:
-        if any(m in t for t in tools for m in markers):
-            found.append(kind)
-    return found
+def areas_chosen(row: store.BeatRow) -> list[str]:
+    """The checklist areas a beat looked after: those it declared, else those its tools show."""
+    declared = [k.strip() for k in (row.kind or "").split(",") if k.strip() in agenda.KEYS]
+    if declared:
+        return declared
+    return agenda.areas_of([a["tool"] for a in json.loads(row.actions or "[]")])
 
 
-def variety(rows: Sequence[store.BeatRow]) -> str:
-    """How often each kind was chosen lately, and which ones were not chosen at all."""
+def variety(rows: Sequence[store.BeatRow]) -> dict[str, int]:
+    """How many of *rows* looked after each checklist area."""
     counts: dict[str, int] = {}
     for row in rows:
-        tools = [a["tool"] for a in json.loads(row.actions or "[]")]
-        for kind in kinds_of(tools) or (["REST"] if row.status == "rested" else []):
-            counts[kind] = counts.get(kind, 0) + 1
-    chosen = ", ".join(f"{k} ×{n}" for k, n in sorted(counts.items(), key=lambda kv: -kv[1])) or "nothing yet"
-    missing = [k for k, _ in KINDS if k not in counts]
-    return f"Chosen: {chosen}\nNot chosen lately: {', '.join(missing) or '-'}"
+        for area in areas_chosen(row):
+            counts[area] = counts.get(area, 0) + 1
+    return counts
 
 
 def parse_report(text: str) -> dict[str, Any]:
@@ -158,7 +164,7 @@ def parse_report(text: str) -> dict[str, Any]:
             obj, _ = decoder.raw_decode(text[start:])
         except json.JSONDecodeError:
             continue
-        if isinstance(obj, dict) and ("question" in obj or "outcome" in obj or "decision" in obj):
+        if isinstance(obj, dict) and obj.keys() & {"question", "outcome", "decision", "checklist", "chosen"}:
             return obj
     return {"outcome": text[-2000:]}
 
@@ -277,51 +283,40 @@ class AutonomyLoop:
 
     async def beat(self, trigger: str = "timer") -> store.BeatRow | None:
         from echo.core.background_budget import Priority, background_budget  # noqa: PLC0415
-        from echo.core.llm_client import llm  # noqa: PLC0415
-        from echo.core.user_activity import wait_if_generating  # noqa: PLC0415
 
         assert self._pipeline is not None
         started = store.now()
         actions: list[dict[str, Any]] = []
+        decided: dict[str, Any] = {}
+        chosen: list[str] = []
+        answers: dict[str, str] = {}
         with activity.doing("acting", "Si chiede che cosa fare"), background_budget.spending(Priority.PROACTIVE):
             try:
-                messages = [
-                    {"role": "system", "content": _SYSTEM + self._language()},
-                    {"role": "user", "content": _PROMPT.format(**await self._state())},
-                ]
-                parts: list[str] = []
-                tools: dict[str, dict[str, Any]] = {}
-                async for item in llm.stream_chat_with_tools(
-                    messages, temperature=0.8, max_tokens=settings.autonomy_max_tokens,
-                    max_tool_rounds=settings.autonomy_max_tool_rounds,
-                    max_tool_result_chars=_TOOL_RESULT_CHARS,
-                    # ~3 characters a token, leaving room for the answer and the tool schemas
-                    max_prompt_chars=max(20_000, (settings.autonomy_context_tokens - settings.autonomy_max_tokens) * 3 - 30_000),
-                    before_round=wait_if_generating,
-                ):
-                    if isinstance(item, str):
-                        parts.append(item)
-                    elif step := item.get("_step"):
-                        if step.get("kind") != "tool":
-                            continue
-                        if step.get("state") == "running":
-                            tools[step["id"]] = {"tool": step.get("name", ""), "request": step.get("request", "")}
-                        elif step["id"] in tools:
-                            actions.append({**tools.pop(step["id"]), "failed": step.get("state") == "failed"})
-                report = parse_report("".join(parts))
+                state = await self._state()
+                decided = await self._decide(state)
+                chosen, answers = agenda.parse_choices(decided)
+                report: dict[str, Any] = {}
+                if chosen:
+                    activity_detail = ", ".join(agenda.LABELS[c] for c in chosen)
+                    with activity.doing("acting", activity_detail):
+                        report = await self._act(state, decided, chosen, actions)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Autonomy beat failed: %s", exc, exc_info=True)
                 row = await store.add(started_at=started, finished_at=store.now(), trigger=trigger,
-                                      status="failed", actions=actions, error=_str(exc, 1000))
+                                      status="failed", actions=actions, error=_str(exc, 1000),
+                                      question=_str(decided.get("question"), 500),
+                                      decision=_str(decided.get("decision"), 1000),
+                                      kind=", ".join(chosen), checklist=agenda.dumps(answers))
                 self.last_beat_at = time.time()
                 return row
 
-        rested = bool(report.get("rested")) and not actions
+        rested = not chosen and not actions
         row = await store.add(
             started_at=started, finished_at=store.now(), trigger=trigger,
             status="rested" if rested else "acted",
-            question=_str(report.get("question"), 500), decision=_str(report.get("decision"), 1000),
-            kind=_str(report.get("kind"), 60).upper() or ", ".join(kinds_of([a["tool"] for a in actions])[:2]),
+            question=_str(decided.get("question"), 500), decision=_str(decided.get("decision"), 1000),
+            kind=", ".join(chosen or agenda.areas_of([a["tool"] for a in actions])[:3]),
+            checklist=agenda.dumps(answers),
             outcome=_str(report.get("outcome")), next_step=_str(report.get("next"), 1000),
             message=_str(report.get("message"), 1000), actions=actions,
         )
@@ -330,6 +325,68 @@ class AutonomyLoop:
         await self._remember(row)
         await self._tell(row)
         return row
+
+    async def _decide(self, state: dict[str, Any]) -> dict[str, Any]:
+        """Phase one, without tools: answer the checklist and choose."""
+        from echo.core.llm_client import llm  # noqa: PLC0415
+        from echo.core.user_activity import wait_if_generating  # noqa: PLC0415
+
+        await wait_if_generating()
+        reply = await llm.chat([
+            {"role": "system", "content": _DECIDE + self._language()},
+            {"role": "user", "content": _PROMPT.format(**state)},
+        ], temperature=0.8, max_tokens=settings.autonomy_max_tokens)
+        decided = parse_report(reply)
+        if "checklist" not in decided and "chosen" not in decided:
+            raise ValueError("no checklist in the answer: " + _str(reply, 300))
+        return decided
+
+    async def _act(self, state: dict[str, Any], decided: dict[str, Any], chosen: list[str],
+                   actions: list[dict[str, Any]]) -> dict[str, Any]:
+        """Phase two, with the tools: do what was chosen, and say what was done."""
+        from echo.core.llm_client import llm  # noqa: PLC0415
+        from echo.core.user_activity import wait_if_generating  # noqa: PLC0415
+
+        facts = "\n".join(f"[{c}] {state['facts'].get(c, '')}" for c in chosen)
+        messages = [
+            {"role": "system", "content": _ACT + self._language()},
+            {"role": "user", "content": _ACT_PROMPT.format(
+                now=state["now"], chosen=", ".join(chosen), facts=facts, pytools=state["pytools"],
+                question=_str(decided.get("question"), 500), decision=_str(decided.get("decision"), 1000),
+                plan=_str(decided.get("plan"), 2000) or "-")},
+        ]
+        parts: list[str] = []
+        running: dict[str, dict[str, Any]] = {}
+        async for item in llm.stream_chat_with_tools(
+            messages, temperature=0.7, max_tokens=settings.autonomy_max_tokens,
+            max_tool_rounds=settings.autonomy_max_tool_rounds,
+            max_tool_result_chars=_TOOL_RESULT_CHARS,
+            # ~3 characters a token, leaving room for the answer and the tool schemas
+            max_prompt_chars=max(20_000, (settings.autonomy_context_tokens - settings.autonomy_max_tokens) * 3 - 30_000),
+            before_round=wait_if_generating,
+        ):
+            if isinstance(item, str):
+                parts.append(item)
+            elif step := item.get("_step"):
+                if step.get("kind") != "tool":
+                    continue
+                if step.get("state") == "running":
+                    running[step["id"]] = {"tool": step.get("name", ""), "request": step.get("request", "")}
+                elif step["id"] in running:
+                    actions.append({**running.pop(step["id"]), "failed": step.get("state") == "failed"})
+        text = "".join(parts)
+        report = parse_report(text)
+        if "next" in report or len(report) > 1:
+            return report
+        # It ran out of rounds mid-work, or forgot the JSON: ask for the report alone.
+        await wait_if_generating()
+        reply = await llm.chat([{"role": "user", "content": _REPORT.format(
+            decision=_str(decided.get("decision"), 500),
+            tools=", ".join(a["tool"] + (" ✗" if a["failed"] else "") for a in actions) or "none",
+            tail=_str(re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)[-1500:], 1500) or "-",
+        )}], temperature=0.3, max_tokens=2000)
+        fallback = parse_report(reply)
+        return fallback if "next" in fallback or len(fallback) > 1 else report
 
     def _follow_up(self, minutes: Any) -> None:
         """ECHO in the middle of something may ask to beat again sooner."""
@@ -383,6 +440,10 @@ class AutonomyLoop:
 
         assert self._pipeline is not None
         state = await proactive_echo._snapshot(self._pipeline)
+        recent, _ = await store.recent(limit=_VARIETY_WINDOW)
+        state["window"] = len(recent)
+        state["facts"] = await agenda.facts(self._pipeline, list(recent))
+        state["checklist"] = agenda.render(state["facts"], variety(recent))
         try:
             tools = await pytools.all_tools()
             state["pytools"] = "\n".join(
@@ -392,12 +453,9 @@ class AutonomyLoop:
             ) or "(none yet)"
         except Exception:  # noqa: BLE001
             state["pytools"] = "(unavailable)"
-        recent, _ = await store.recent(limit=_VARIETY_WINDOW)
         rows = recent[:5]
-        state["window"] = len(recent)
-        state["variety"] = variety(recent)
         state["beats"] = "\n".join(
-            f"- {r.started_at[:16]} [{r.status}] Q: {r.question[:200]} | did: {r.outcome[:300]}"
+            f"- {r.started_at[:16]} [{r.status}; {r.kind or '-'}] Q: {r.question[:200]} | did: {r.outcome[:300]}"
             f" | tools: {', '.join(a['tool'] for a in json.loads(r.actions))[:200] or '-'} | next: {r.next_step[:200]}"
             for r in rows
         ) or "(this is your first heartbeat)"

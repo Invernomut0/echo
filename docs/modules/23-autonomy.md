@@ -10,50 +10,63 @@ consolidation — beats every `AUTONOMY_INTERVAL_MIN` minutes (default 20, ±15%
 `AUTONOMY_IDLE_MIN` minutes without messages (default 3) and while the background token budget
 allows it (it spends as `PROACTIVE`, the most discretionary level).
 
-At each beat ECHO receives its state — drives, recent memories, facts, active goals, curiosity,
-low-confidence beliefs — the list of its Python tools with their last outcome, and its last five
-beats with what it meant to do next. Then it:
+At each beat ECHO receives its state — drives, recent memories, facts, curiosity, low-confidence
+beliefs — the list of its Python tools with their last outcome, its last five beats with what it
+meant to do next, and **a checklist** (`autonomy/agenda.py`): twelve questions, each with the facts
+that answer it right now and the tools that act on it.
 
-1. asks itself one question: what do I want or need to do now?
-2. chooses **one kind of action from its repertoire** and does it with its tools, up to
-   `AUTONOMY_MAX_TOOL_ROUNDS` rounds (default 12):
+| Key | Question | Facts | Tools |
+|---|---|---|---|
+| `work` | Ho del lavoro da fare? | the next step set at the last beat, a last beat that failed | whatever the work needs |
+| `tasks` | Ho dei task pending? | scheduled tasks: last run and outcome, next run | `echo__cron_*` |
+| `goals` | Ho degli obiettivi da raggiungere? | active goals, priority, steps, last update | `echo__goals_list`, `echo__goal_create` |
+| `curiosity` | Ho dei pensieri curiosi da approfondire? | queued topics, last curiosity cycle | web search, `echo__curiosity_research`, `echo__curiosity_explore` |
+| `drawing` | Voglio fare un disegno? | number of artworks, the last one and when | `echo__gallery_studio`, `echo__gallery_list` |
+| `journal` | Devo aggiornare il mio diario di crescita? | last entry | `echo__journal_write` |
+| `personality` | Devo aggiornare la mia personalità? | when `data/echo.md` last changed | `echo__personality_review` |
+| `memories` | Devo consolidare i ricordi? | episodic memories, last light and deep consolidation | `echo__memory_consolidate` |
+| `calibration` | Devo fare calibrazione? | last session, predictions waiting to be checked | `echo__calibration_start`, `echo__calibration_report`, `echo__predict` |
+| `wiki` | Devo aggiornare la wiki? | pages, last change | `echo__wiki_write` |
+| `tool` | Devo creare un tool? | its tools, the failing ones | `echo__pytool_create`, `echo__pytool_update` — see [module 22](22-python-tools.md) |
+| `evolve` | Devo evolvermi? | whether evolution is on, trials today, last error | `echo__evolution_status`, `echo__evolution_suggest`, `echo__evolution_start` |
 
-   | Kind | Tools |
-   |---|---|
-   | Create a tool | `echo__pytool_create` (tested at once with `test_arguments`) — see [module 22](22-python-tools.md) |
-   | Improve or use its tools | `echo__pytool_update`, `pytool__<name>`, `echo__pytool_run`, `echo__pytool_list` |
-   | Draw | `echo__gallery_studio`: the studio draws in the background with its own budget ([module 21](21-gallery.md)) |
-   | Research | web search and fetch, `echo__curiosity_research` |
-   | Goals | `echo__goals_list`, `echo__goal_create` |
-   | Plan | `echo__cron_create_task` |
-   | Write | notes and journal in `notes/` |
-   | Improve itself | `echo__evolution_status`, `echo__evolution_suggest` |
-   | Test itself | `echo__predict`, `echo__calibration_report`, `echo__list_beliefs` |
-   | Inspect | its own code and history, read-only |
-   | Reach out | the report's `message` |
-   | Rest | nothing |
+Next to each question it also sees how many of its last ten beats chose that area — left alone, a
+model keeps picking the same thing (re-reading its own code), so it is asked to give neglected
+areas a turn. A fact that cannot be read shows as `(unavailable)`; the question stays.
 
-   Each beat also sees how often each kind was chosen in the last ten beats and which ones were
-   not chosen at all, and is asked to vary unless continuing is clearly worth more — left alone, a
-   model tends to keep re-reading its own code;
-   each tool result is cut to 6,000 characters, and once the conversation nears
-   `AUTONOMY_CONTEXT_TOKENS` (default 32,000, the model's context window) tools are withdrawn so the
-   beat ends with its report instead of overflowing. Before every round the beat waits for any
-   answer ECHO is giving in chat, so it never slows a conversation down;
-3. ends with a JSON report: `question`, `kind`, `decision`, `outcome`, `next`, optional
-   `next_in_minutes`, optional `message`, `rested`.
+A beat has two phases:
 
-Resting is a valid choice. The next beat starts from the `next` of the last ones, so work
-continues across beats; with `next_in_minutes` ECHO can ask to beat again sooner (5 minutes at
-least, never later than the normal interval).
+1. **Decide**, without tools: ECHO answers every question in a few words (yes and why now, or no
+   and why not) and chooses **one to three** activities among those it answered yes, with a plan.
+   Choosing none is resting. Answer: `checklist` (key → answer), `chosen` (keys), `question`,
+   `decision`, `plan`.
+2. **Act**, with the tools, only on what it chose, up to `AUTONOMY_MAX_TOOL_ROUNDS` rounds
+   (default 12). Each tool result is cut to 6,000 characters, and once the conversation nears
+   `AUTONOMY_CONTEXT_TOKENS` (default 32,000, the model's context window) tools are withdrawn so
+   the beat ends with its report instead of overflowing. Before every round the beat waits for any
+   answer ECHO is giving in chat, so it never slows a conversation down. It ends with a JSON
+   report: `outcome`, `next`, optional `next_in_minutes`, optional `message`. If it runs out of
+   rounds without one, a last call without tools asks for the report from the tools it called.
 
-Every beat is kept in the `autonomy_beats` table. A beat in which ECHO acted is also stored as an
+The tools that look after ECHO (`autonomy/tools.py`) are available in chat too. Those that take
+minutes run in the background and return at once — consolidation (`light`, or `deep` with
+dreams), calibration, the curiosity cycle, the wiki write, the evolution trial (only when
+`EVOLUTION_ENABLED` and nothing blocks it: pause, daily limit, the guardian, idle time) — and a
+second call while one runs is refused. The journal entry and the personality review take about a
+minute and answer with what they wrote.
+
+The next beat starts from the `next` of the last ones, so work continues across beats; with
+`next_in_minutes` ECHO can ask to beat again sooner (5 minutes at least, never later than the
+normal interval).
+
+Every beat is kept in the `autonomy_beats` table (the chosen keys in `kind`, the answers in
+`checklist`). A beat in which ECHO acted is also stored as an
 episodic memory (`[Battito interiore] …`). When the report has a `message` and Telegram is on, it is
 sent (💡), at most once every `AUTONOMY_MESSAGE_COOLDOWN_MIN` minutes (default 120).
 
 The page **Battito** (group *Autonomia*) shows whether the heartbeat is on, when it beats next,
-why the last one was skipped, and every beat: question, kind of action, decision, tools used (failed ones in
-red), outcome, next step and message. The switch turns it on or off (remembered across restarts);
+why the last one was skipped, and every beat: question, the activities chosen, decision, its answers
+to the checklist (folded), tools used (failed ones in red), outcome, next step and message. The switch turns it on or off (remembered across restarts);
 **Batti ora** starts a beat at once, even when it is off.
 
 The heartbeat is separate from the proactive outreach in consolidation (`initiative/`), which only

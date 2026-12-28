@@ -1544,8 +1544,10 @@ export interface Beat {
   trigger: 'timer' | 'manual'
   status: 'acted' | 'rested' | 'failed'
   question: string
-  /** The kind of action it chose: CREATE A TOOL, DRAW, RESEARCH… */
+  /** The checklist areas it chose, comma separated ("drawing, journal"); older beats hold a repertoire name. */
   kind: string
+  /** Its answer to each checklist question, by area key. */
+  checklist: Record<string, string>
   decision: string
   outcome: string
   next_step: string

@@ -75,4 +75,10 @@
 .beat-actions li { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; font-size: 12px; color: var(--text-secondary); background: var(--bg-panel); border: 1px solid var(--border); border-radius: 999px; }
 .beat-actions li.is-failed { color: var(--critical-text); border-color: color-mix(in srgb, var(--critical) 40%, var(--border)); }
 .beat-message { margin-top: 6px; padding: 8px 10px; background: var(--accent-soft); border-radius: var(--radius-md); color: var(--text-primary); }
+.beat-checklist { margin-top: 6px; font-size: 13px; }
+.beat-checklist summary { cursor: pointer; color: var(--text-secondary); }
+.beat-checklist dl { margin: 6px 0 0; display: grid; gap: 4px; }
+.beat-checklist dl > div { display: grid; grid-template-columns: 11em 1fr; gap: 8px; }
+.beat-checklist dt { color: var(--text-secondary); }
+.beat-checklist dd { margin: 0; color: var(--text-primary); }
 .beat-running { color: var(--text-secondary); }

@@ -96,6 +96,7 @@ class ConsolidationScheduler:
                     report = await self._run_light()
                 self._last_report = report
                 self._last_light_at = datetime.now(timezone.utc)
+                await runtime_state.mark("light_cycle")
                 self._event_log.append({
                     "id": str(uuid.uuid4())[:8],
                     "type": "light",
@@ -813,6 +814,7 @@ class ConsolidationScheduler:
             self._light_running = False
         self._last_report = report
         self._last_light_at = datetime.now(timezone.utc)
+        await runtime_state.mark("light_cycle")
         return report
 
     @activity.marks("dreaming", "Sogna e collega i ricordi")
@@ -890,6 +892,11 @@ class ConsolidationScheduler:
         events = list(self._event_log)
         events.reverse()
         return events
+
+    @property
+    def cycle_running(self) -> bool:
+        """A light or deep cycle is under way now (``heartbeat_status["running"]`` only says the loops started)."""
+        return self._light_running or self._deep_running
 
     @property
     def last_report(self) -> ConsolidationReport | None:

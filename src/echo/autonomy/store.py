@@ -26,8 +26,11 @@ class BeatRow(Base):
     trigger: Mapped[str] = mapped_column(default="timer")
     status: Mapped[str] = mapped_column(default="acted")
     question: Mapped[str] = mapped_column(default="")
-    # The kind of action it chose from its repertoire: CREATE A TOOL, DRAW, RESEARCH…
+    # The checklist areas it chose, comma separated: "drawing, journal". Beats from before the
+    # checklist hold a repertoire name such as "CREATE A TOOL".
     kind: Mapped[str] = mapped_column(default="")
+    # JSON object: its answer to each checklist question, by key
+    checklist: Mapped[str] = mapped_column(default="{}")
     decision: Mapped[str] = mapped_column(default="")
     outcome: Mapped[str] = mapped_column(default="")
     # What it means to do at the next beat
@@ -45,6 +48,7 @@ def to_dict(row: BeatRow) -> dict[str, Any]:
         "trigger": row.trigger, "status": row.status, "question": row.question, "kind": row.kind,
         "decision": row.decision, "outcome": row.outcome, "next_step": row.next_step,
         "message": row.message, "actions": json.loads(row.actions or "[]"), "error": row.error,
+        "checklist": json.loads(row.checklist or "{}"),
     }
 
 

@@ -1,6 +1,6 @@
 import {
-  BookOpen, CalendarClock, Clock, Code, Dna, FilePen, FileSearch, FileText, FolderTree, Gauge, GitBranch, Globe,
-  ListChecks, Palette, Search, Target, Terminal, Wrench,
+  BookOpen, BrainCircuit, CalendarClock, Clock, Code, Dna, FilePen, FileSearch, FileText, FolderTree, Gauge, Library, GitBranch, Globe,
+  ListChecks, Palette, NotebookPen, Search, Sparkles, Target, Terminal, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -55,6 +55,13 @@ const KNOWN: Record<string, [string, LucideIcon]> = {
   list_beliefs: ['Rilegge le sue convinzioni', BookOpen],
   evolution_status: ['Guarda come sta cambiando', Dna],
   evolution_suggest: ['Si propone un miglioramento', Dna],
+  evolution_start: ['Avvia una prova di evoluzione', Dna],
+  journal_write: ['Scrive nel diario di crescita', NotebookPen],
+  personality_review: ['Rilegge chi è (echo.md)', Sparkles],
+  memory_consolidate: ['Consolida i ricordi', BrainCircuit],
+  calibration_start: ['Avvia una calibrazione', Gauge],
+  wiki_write: ['Aggiorna la wiki', Library],
+  curiosity_explore: ['Avvia un ciclo di curiosità', Search],
   cron_create_task: ['Pianifica un’attività', CalendarClock],
   cron_list_tasks: ['Guarda le attività pianificate', CalendarClock],
   cron_update_task: ['Cambia un’attività', CalendarClock],

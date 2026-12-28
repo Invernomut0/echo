@@ -14,8 +14,25 @@ const STATUS: Record<Beat['status'], [string, string]> = {
   failed: ['Non riuscito', '#e5484d'],
 }
 
-/** The repertoire ECHO chooses from at every beat. */
-const KIND_LABELS: Record<string, string> = {
+/** The checklist ECHO goes through at every beat, in its order. */
+const AREAS: [string, string][] = [
+  ['work', 'Lavoro da fare'],
+  ['tasks', 'Task pending'],
+  ['goals', 'Obiettivi'],
+  ['curiosity', 'Curiosità'],
+  ['drawing', 'Disegno'],
+  ['journal', 'Diario di crescita'],
+  ['personality', 'Personalità'],
+  ['memories', 'Consolidare i ricordi'],
+  ['calibration', 'Calibrazione'],
+  ['wiki', 'Wiki'],
+  ['tool', 'Creare un tool'],
+  ['evolve', 'Evolversi'],
+]
+const AREA_LABELS: Record<string, string> = Object.fromEntries(AREAS)
+
+/** Beats from before the checklist named a kind of action from a repertoire. */
+const LEGACY_LABELS: Record<string, string> = {
   'CREATE A TOOL': 'Si crea un tool',
   'IMPROVE OR USE YOUR TOOLS': 'Usa o migliora i suoi tool',
   DRAW: 'Disegna',
@@ -30,6 +47,11 @@ const KIND_LABELS: Record<string, string> = {
   REST: 'Riposa',
 }
 
+function kindLabels(kind: string): string[] {
+  if (LEGACY_LABELS[kind]) return [LEGACY_LABELS[kind]]
+  return kind.split(',').map(k => k.trim()).filter(Boolean).map(k => AREA_LABELS[k] ?? k.toLowerCase())
+}
+
 function minutesFrom(unix: number): string {
   const min = Math.round((unix - Date.now() / 1000) / 60)
   return min <= 0 ? 'a momenti' : min === 1 ? 'tra un minuto' : `tra ${min} minuti`
@@ -41,12 +63,25 @@ function BeatItem({ beat }: { beat: Beat }) {
     <li style={{ '--tone': color } as React.CSSProperties}>
       <div className="timeline-head">
         <Chip color={color}>{label}</Chip>
-        {beat.kind && <Chip>{KIND_LABELS[beat.kind] ?? beat.kind.toLowerCase()}</Chip>}
+        {kindLabels(beat.kind).map(k => <Chip key={k}>{k}</Chip>)}
         {beat.trigger === 'manual' && <Chip>Avviato da te</Chip>}
         <time className="row-meta" dateTime={beat.started_at}>{fmtWhen(beat.started_at)}</time>
       </div>
       {beat.question && <p className="beat-question">{beat.question}</p>}
       {beat.decision && <p><b>Decisione:</b> {beat.decision}</p>}
+      {Object.keys(beat.checklist ?? {}).length > 0 && (
+        <details className="beat-checklist">
+          <summary>La sua checklist</summary>
+          <dl>
+            {AREAS.filter(([key]) => beat.checklist[key]).map(([key, label]) => (
+              <div key={key}>
+                <dt>{label}</dt>
+                <dd>{beat.checklist[key]}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
       {beat.actions.length > 0 && (
         <ul className="beat-actions" aria-label="Strumenti usati">
           {beat.actions.map((a, i) => {

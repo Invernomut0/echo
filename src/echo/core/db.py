@@ -74,6 +74,7 @@ _MIGRATIONS: list[tuple[str, str, str]] = [
     ("turn_metrics", "question", "TEXT NOT NULL DEFAULT ''"),
     ("turn_metrics", "answer", "TEXT NOT NULL DEFAULT ''"),
     ("autonomy_beats", "kind", "VARCHAR NOT NULL DEFAULT ''"),
+    ("autonomy_beats", "checklist", "VARCHAR NOT NULL DEFAULT '{}'"),
 ]
 
 
