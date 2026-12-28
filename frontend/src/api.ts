@@ -1384,7 +1384,7 @@ export interface Artwork {
   /** Cleaned by the server; shown only inside <img>, where it cannot run anything. */
   svg: string
   theme: string
-  origin: 'chat' | 'studio' | 'cron'
+  origin: 'chat' | 'studio' | 'cron' | 'heartbeat'
   mood: string
   model: string
 }
@@ -1506,3 +1506,86 @@ export const runPythonTool = (name: string, args: Record<string, unknown>) =>
 
 export const deletePythonTool = (name: string) =>
   toolsCall<{ ok: boolean }>(`/${encodeURIComponent(name)}`, { method: 'DELETE' })
+
+// ── What ECHO is doing ─────────────────────────────────────────────────────
+export type ActivityState =
+  | 'idle' | 'answering' | 'tool' | 'acting' | 'researching' | 'consolidating'
+  | 'dreaming' | 'drawing' | 'evolving' | 'calibrating'
+
+export interface Activity {
+  state: ActivityState
+  /** The question being answered, the tool in use, or what it is doing on its own. */
+  detail: string
+  /** Unix seconds: when it started, or when ECHO was last busy if idle. */
+  since: number | null
+  /** Someone is waiting for this work. */
+  foreground: boolean
+  also: ActivityState[]
+  heartbeat: { enabled: boolean; next_beat_at: number | null }
+}
+
+export async function fetchActivity(): Promise<Activity> {
+  const r = await apiFetch(`${BASE}/state/activity`)
+  if (!r.ok) throw new Error(`activity: ${r.status}`)
+  return r.json()
+}
+
+// ── Inner heartbeat ────────────────────────────────────────────────────────
+export interface BeatAction {
+  tool: string
+  request: string
+  failed: boolean
+}
+
+export interface Beat {
+  id: string
+  started_at: string
+  finished_at: string | null
+  trigger: 'timer' | 'manual'
+  status: 'acted' | 'rested' | 'failed'
+  question: string
+  /** The kind of action it chose: CREATE A TOOL, DRAW, RESEARCH… */
+  kind: string
+  decision: string
+  outcome: string
+  next_step: string
+  message: string
+  actions: BeatAction[]
+  error: string
+}
+
+export interface AutonomyState {
+  enabled: boolean
+  running: boolean
+  next_beat_at: number | null
+  last_beat_at: number | null
+  /** Why the last scheduled beat did not happen. */
+  last_skip: string
+  interval_min: number
+  idle_min: number
+  beats: Beat[]
+  total: number
+}
+
+export async function fetchAutonomy(limit = 30): Promise<AutonomyState> {
+  const r = await apiFetch(`${BASE}/autonomy?limit=${limit}`)
+  if (!r.ok) throw new Error(`autonomy: ${r.status}`)
+  return r.json()
+}
+
+export async function setAutonomyEnabled(enabled: boolean): Promise<void> {
+  const r = await apiFetch(`${BASE}/autonomy/enabled`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+  if (!r.ok) throw new Error(`autonomy enabled: ${r.status}`)
+}
+
+export async function beatNow(): Promise<void> {
+  const r = await apiFetch(`${BASE}/autonomy/beat`, { method: 'POST' })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}))
+    throw new Error(body.detail ?? `autonomy beat: ${r.status}`)
+  }
+}

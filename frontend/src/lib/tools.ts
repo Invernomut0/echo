@@ -48,6 +48,7 @@ const KNOWN: Record<string, [string, LucideIcon]> = {
   predict: ['Registra una previsione', Gauge],
   gallery_draw: ['Disegna un’opera', Palette],
   gallery_list: ['Guarda la sua galleria', Palette],
+  gallery_studio: ['Decide di disegnare un’opera', Palette],
   curiosity_research: ['Mette in coda una ricerca', Search],
   goal_create: ['Si dà un obiettivo', Target],
   goals_list: ['Guarda i suoi obiettivi', Target],

@@ -1,6 +1,6 @@
 import {
   Activity, BookMarked, BookOpen, CalendarClock, Compass, Database, Dna, FileText, Gauge, LayoutDashboard, MessageSquare,
-  Moon, Network, Palette, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target, Wrench,
+  Moon, Network, Palette, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target, Wrench, HeartPulse,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -42,6 +42,7 @@ export const GROUPS: { label: string | null; pages: Page[] }[] = [
   {
     label: 'Autonomia',
     pages: [
+      { id: 'autonomy', label: 'Battito', about: 'Che cosa ECHO decide di fare da solo, quando nessuno gli parla', icon: HeartPulse },
       { id: 'evolution', label: 'Evoluzione', about: 'Che cosa ECHO prova a cambiare in sé stesso, e con quale risultato', icon: Dna },
       { id: 'goals', label: 'Obiettivi', about: 'Che cosa ECHO sta cercando di ottenere', icon: Target },
       { id: 'curiosity', label: 'Curiosità', about: 'Ricerche autonome e interessi', icon: Compass },

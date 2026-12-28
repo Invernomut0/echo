@@ -30,6 +30,7 @@ const PlasticityPanel = lazy(() => import('./components/PlasticityPanel'))
 const SelfGrowthPanel = lazy(() => import('./components/SelfGrowthPanel'))
 const SetupPanel = lazy(() => import('./components/SetupPanel'))
 const ToolsPanel = lazy(() => import('./components/ToolsPanel'))
+const AutonomyPanel = lazy(() => import('./components/AutonomyPanel'))
 const VectorMemoriesPanel = lazy(() => import('./components/VectorMemoriesPanel'))
 const WikiGraphPanel = lazy(() => import('./components/WikiGraphPanel'))
 
@@ -66,6 +67,7 @@ function renderPage(id: string) {
     case 'curiosity': return <CuriosityPanel />
     case 'evolution': return <Evolution />
     case 'tools': return <ToolsPanel />
+    case 'autonomy': return <AutonomyPanel />
     case 'cron': return <CronPanel active />
     case 'heartbeat': return <HeartbeatPanel active />
     case 'personality': return <EchoMdPanel />

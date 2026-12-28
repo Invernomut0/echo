@@ -55,6 +55,13 @@ instead of mixing models. To switch on purpose, use `POST /api/memory/reindex`.
 | `CALIBRATION_INTERVAL_H` | `20` | Hours between automatic sessions, about 14 calls each |
 | `PYTOOLS_TIMEOUT_S` | `300` | Seconds a [Python tool](../modules/22-python-tools.md) may run before it is killed (1–600) |
 | `PYTOOLS_WORKDIR` | `data/tools` | Working folder of the Python tools |
+| `AUTONOMY_ENABLED` | `true` | Inner heartbeat on at the first start; then the switch on the Battito page decides |
+| `AUTONOMY_INTERVAL_MIN` | `20` | Minutes between beats (5–1440); ECHO can ask for an earlier one |
+| `AUTONOMY_IDLE_MIN` | `3` | Minutes without messages before a beat |
+| `AUTONOMY_MAX_TOOL_ROUNDS` | `12` | Tool rounds within one beat |
+| `AUTONOMY_MAX_TOKENS` | `8192` | Room for what a beat writes: the code of a tool it creates and its report |
+| `AUTONOMY_CONTEXT_TOKENS` | `32000` | Context window of the loaded model (LM Studio: *Context Length*). A beat stops using tools before it fills it, and each tool result it reads is cut to 6,000 characters |
+| `AUTONOMY_MESSAGE_COOLDOWN_MIN` | `120` | Shortest gap between Telegram messages from the heartbeat |
 | `PYTOOLS_AUTO_ENABLE` | `true` | `false`: the tools ECHO writes start disabled until you enable them on the Tools page |
 
 See [Performance](performance.md) for what each one costs.

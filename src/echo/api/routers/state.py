@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter
 
 from echo.api.schemas import HistoryPoint, StateResponse
+from echo.core import activity
 from echo.core.pipeline import pipeline
 from echo.core.config import settings
 from echo.core.llm_providers import provider_model
@@ -25,6 +28,17 @@ async def get_state() -> StateResponse:
         llm_provider=settings.llm_provider,
         llm_model=provider_model(),
     )
+
+
+@router.get("/activity")
+async def get_activity() -> dict[str, Any]:
+    """What ECHO is doing right now, and when its inner heartbeat beats next."""
+    from echo.autonomy.engine import autonomy  # noqa: PLC0415
+
+    beat = autonomy.status()
+    return {**activity.current(), "heartbeat": {
+        "enabled": beat["enabled"], "next_beat_at": beat["next_beat_at"],
+    }}
 
 
 @router.get("/history", response_model=list[HistoryPoint])

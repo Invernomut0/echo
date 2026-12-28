@@ -93,6 +93,34 @@ async def test_tool_loop_ends_with_an_answer(script):
     assert [tools for _, tools in provider.requests] == [True, True, False]
 
 
+async def test_long_tool_results_are_cut_and_a_full_context_ends_the_tools(script, monkeypatch):
+    async def big(name, arguments):
+        return "x" * 5000
+
+    provider = script([_ask()], [_ask()], ["Fatto."])
+    monkeypatch.setattr(mcp_manager, "call_tool", big)
+    answer = await LLMClient().chat_with_tools(
+        _USER, max_tool_rounds=8, max_tool_result_chars=1000, max_prompt_chars=1500,
+    )
+    assert answer == "Fatto."
+    first_result = provider.requests[1][0][-1]["content"]
+    assert first_result.startswith("x" * 1000) and "4000 characters cut" in first_result
+    # Two results of ~1000 chars pass the limit: the third round has no tools and is told why.
+    assert [tools for _, tools in provider.requests] == [True, True, False]
+    assert "context limit" in provider.requests[2][0][-1]["content"]
+
+
+async def test_background_work_waits_before_every_round(script):
+    script([_ask()], ["Fatto."])
+    waited = []
+
+    async def before():
+        waited.append(1)
+
+    await LLMClient().chat_with_tools(_USER, before_round=before)
+    assert len(waited) == 2
+
+
 async def test_invalid_tool_arguments_do_not_crash(script):
     provider = script([_ask(arguments="{oops")], ["ok"])
     await LLMClient().chat_with_tools(_USER)

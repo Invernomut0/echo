@@ -9,6 +9,20 @@ Format: [version] — date, grouped by category.
 
 ### Added
 
+- **Inner heartbeat.** ECHO acts on its own while nobody talks to it: every 20 minutes (after 3
+  idle) it asks itself what it wants to do, does it with all its tools — writes or fixes Python
+  tools, researches, sets goals, keeps notes, writes to you — and reports question, decision,
+  actions, outcome and next step. It chooses one kind of action from an explicit repertoire —
+  create a tool, use or fix its tools, draw (`echo__gallery_studio`, the studio draws in the
+  background), research, goals, plan, write, improve or test itself, reach out, rest — and is
+  shown which kinds it has not chosen lately, so it does not keep doing the same thing. The next
+  beat continues from there; ECHO can ask to beat sooner. A beat waits for any chat answer in
+  progress and stops using tools before it fills the model's context window. New **Battito** page with on/off switch and **Batti ora**. See
+  [module 23](docs/modules/23-autonomy.md).
+- **Live status** at the top of the chat's right column: what ECHO is doing now (thinking, using a
+  tool, acting on its own, exploring, dreaming, drawing…), with its mark animated in the state's
+  colour, and when the next heartbeat comes. `GET /api/state/activity`.
+
 - **Python tools.** ECHO writes its own tools in Python (`echo__pytool_create`, `_update`,
   `_list`, `_run`), tests them and calls each enabled one as `pytool__<name>`. They run in a
   separate interpreter without ECHO's secrets, in `data/tools/`, killed after

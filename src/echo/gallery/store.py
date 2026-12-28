@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from echo.core.db import Base, get_session_factory
 
 Kind = Literal["self_portrait", "idea", "painting"]
-Origin = Literal["chat", "studio", "cron"]
+Origin = Literal["chat", "studio", "cron", "heartbeat"]
 KINDS: tuple[str, ...] = ("self_portrait", "idea", "painting")
 
 

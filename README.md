@@ -56,6 +56,7 @@ them ECHO searches by words, which finds much less.
 | Idle time | `consolidation/`, `curiosity/`, `initiative/`, `cron/` | sleep cycles, research, proactive messages, scheduled tasks |
 | Evolution | `evolution/`, `self_modification/`, `scripts/echo_guard.py` | trials on itself, promotion and rollback |
 | Tools | `mcp/`, `data/mcp.json` | MCP servers and ECHO's internal tools |
+| Inner heartbeat | `autonomy/`, `core/activity.py` | ECHO asks itself what to do and does it with its tools while nobody talks to it; live status in the chat |
 | Python tools | `pytools/` | tools ECHO writes in Python and runs in a separate process; enabled or disabled from the **Tools** page |
 | Gallery | `gallery/` | self-portraits, ideas and paintings ECHO draws in SVG, with title and explanation |
 | Interface | `api/`, `frontend/` | FastAPI and React |

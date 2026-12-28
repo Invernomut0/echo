@@ -11,7 +11,7 @@ const KINDS: Record<ArtworkKind, { label: string; plural: string; color: string;
   idea: { label: 'Idea', plural: 'Idee', color: '#00a888', placeholder: 'L’idea da rendere visibile: «la memoria», «il dubbio»…' },
   painting: { label: 'Dipinto', plural: 'Dipinti', color: '#e76624', placeholder: 'Facoltativo: un soggetto o uno stile, oppure lascia scegliere a ECHO' },
 }
-const ORIGIN: Record<Artwork['origin'], string> = { chat: 'Disegnata in chat', studio: 'Chiesta dallo studio', cron: 'Da un’attività pianificata' }
+const ORIGIN: Record<Artwork['origin'], string> = { chat: 'Disegnata in chat', studio: 'Chiesta dallo studio', cron: 'Da un’attività pianificata', heartbeat: 'Scelta da ECHO nel battito interiore' }
 
 const src = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 

@@ -66,6 +66,22 @@ class Settings(BaseSettings):
     pytools_timeout_s: int = Field(default=300, ge=1, le=600)
     pytools_auto_enable: bool = True
 
+    # Inner heartbeat: on its own, while nobody is talking to it, ECHO asks itself what
+    # to do and does it with its tools — writes a tool, researches, sets a goal, writes
+    # to you. It beats every autonomy_interval_min (it can ask to beat sooner), only
+    # after autonomy_idle_min without messages. On/off from the Battito page as well.
+    autonomy_enabled: bool = True
+    autonomy_interval_min: int = Field(default=20, ge=5, le=1440)
+    autonomy_idle_min: int = Field(default=3, ge=0, le=240)
+    autonomy_max_tool_rounds: int = Field(default=12, ge=1, le=40)
+    # Room for the beat's own writing: tool code it creates and its final report.
+    autonomy_max_tokens: int = Field(default=8192, ge=512)
+    # Context window of the loaded model: a beat that reads many files stops using tools
+    # and reports before it fills it. LM Studio shows it as "Context Length".
+    autonomy_context_tokens: int = Field(default=32_000, ge=4_000)
+    # A Telegram message at most this often, when ECHO decides it has something to say.
+    autonomy_message_cooldown_min: int = Field(default=120, ge=0)
+
     # Cognitive parameters
     max_workspace_slots: int = 7
     consolidation_interval_seconds: int = 3600

@@ -36,6 +36,7 @@
 | 20 | Evolution (trials, promotion, rollback, goals) | [modules/20-evolution.md](modules/20-evolution.md) |
 | 21 | Gallery (artworks drawn by ECHO) | [modules/21-gallery.md](modules/21-gallery.md) |
 | 22 | Python Tools (tools ECHO writes and runs) | [modules/22-python-tools.md](modules/22-python-tools.md) |
+| 23 | Inner Heartbeat and Live Status | [modules/23-autonomy.md](modules/23-autonomy.md) |
 
 ### API Reference
 - [REST API](api/rest-api.md) — all HTTP endpoints with request/response schemas

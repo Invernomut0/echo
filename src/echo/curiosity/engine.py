@@ -29,6 +29,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from echo.core import activity
 from echo.core.config import settings
 from echo.core.llm_client import llm
 from echo.core import runtime_state
@@ -778,6 +779,7 @@ Write summary and answers in language: {language}. Never translate the quote."""
     # Main cycle
     # ------------------------------------------------------------------
 
+    @activity.marks("researching", "Esplora ciò che lo incuriosisce")
     async def run_cycle(self, *, force: bool = False) -> int:
         """Run one curiosity cycle; return the number of new memories stored.
 

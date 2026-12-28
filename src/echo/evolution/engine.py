@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from echo.core import activity
 from echo.core import runtime_state, turn_metrics
 from echo.core.config import settings
 from echo.core.llm_client import llm
@@ -203,6 +204,7 @@ class Evolution:
         await asyncio.gather(self._work, return_exceptions=True)
         return True
 
+    @activity.marks("evolving", "Prova un miglioramento su sé stesso")
     async def _run(self) -> None:
         saved = await runtime_state.load("evolution_trials", {})
         await runtime_state.save("evolution_trials", {_today(): int(saved.get(_today(), 0)) + 1})

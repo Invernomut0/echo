@@ -218,6 +218,26 @@ Removes an artwork. `404` if unknown.
 
 ---
 
+### Inner heartbeat and status
+
+#### `GET /api/state/activity`
+What ECHO is doing now: `state` (`idle`, `answering`, `tool`, `acting`, `researching`,
+`consolidating`, `dreaming`, `drawing`, `evolving`, `calibrating`), `detail`, `since` (Unix
+seconds), `foreground`, `also` (other work running), and `heartbeat` (`enabled`, `next_beat_at`).
+
+#### `GET /api/autonomy`
+Query `limit` (1–100). `enabled`, `running`, `next_beat_at`, `last_beat_at`, `last_skip`,
+`interval_min`, `idle_min`, `beats` (newest first: `question`, `decision`, `actions`, `outcome`,
+`next_step`, `message`, `status`) and `total`.
+
+#### `PUT /api/autonomy/enabled`
+Body `{"enabled": false}`. Remembered across restarts.
+
+#### `POST /api/autonomy/beat`
+Beat now. `202`, or `409` while a beat is running.
+
+---
+
 ### Python tools
 
 #### `GET /api/tools`

@@ -10,6 +10,7 @@ import logging
 import re
 from typing import Any
 
+from echo.core import activity
 from echo.gallery import store
 from echo.gallery.svg import InvalidDrawing, sanitize_svg
 
@@ -104,23 +105,24 @@ class Studio:
     def state(self) -> dict[str, Any]:
         return {"running": self.running, "error": self.error}
 
-    def start(self, kind: str, theme: str = "") -> bool:
+    def start(self, kind: str, theme: str = "", origin: str = "studio") -> bool:
         if self._task and not self._task.done():
             return False
         self.error = None
         self.running = {"kind": kind, "theme": theme}
-        self._task = asyncio.create_task(self._run(kind, theme), name="gallery-studio")
+        self._task = asyncio.create_task(self._run(kind, theme, origin), name="gallery-studio")
         return True
 
-    async def _run(self, kind: str, theme: str) -> None:
+    async def _run(self, kind: str, theme: str, origin: str = "studio") -> None:
         try:
-            await self.create(kind, theme, origin="studio")
+            await self.create(kind, theme, origin=origin)
         except Exception as e:  # noqa: BLE001 — shown on the page
             logger.warning("The studio could not finish an artwork: %s", e)
             self.error = str(e) or type(e).__name__
         finally:
             self.running = None
 
+    @activity.marks("drawing", "Disegna un'opera")
     async def create(self, kind: str, theme: str = "", origin: str = "studio", attempts: int = 2) -> store.ArtworkRow:
         """Ask the model for an artwork and keep it. A broken drawing is retried once."""
         from echo.core.llm_client import llm  # noqa: PLC0415

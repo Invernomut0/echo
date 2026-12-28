@@ -20,6 +20,7 @@ there; a larger or more capable chat model draws richer pictures.
 | Studio | the form at the top of **Galleria**: Autoritratto, Idea (needs a theme) or Dipinto, with an optional theme |
 | Chat | ECHO calls `echo__gallery_draw` when asked to draw, paint or picture something; `echo__gallery_list` lists its latest works |
 | Schedule | an **Attività pianificata** of type `artwork`, config `{"kind": "self_portrait", "theme": ""}` |
+| Its own choice | at a beat of the [inner heartbeat](23-autonomy.md) ECHO may call `echo__gallery_studio` (`kind`, `theme`): the studio draws in the background, origin `heartbeat` |
 
 The studio gives the model ECHO's `echo.md`, its strongest beliefs, its mood and the titles of its
 last works (so it does not repeat itself), and asks for `TITOLO`, `SPIEGAZIONE` and one `<svg>`.

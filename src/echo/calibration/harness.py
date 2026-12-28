@@ -9,6 +9,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from echo.core import activity
 from echo.calibration import store
 from echo.calibration.tasks import Task, passed, questionnaire
 from echo.core.background_budget import Priority, background_budget
@@ -123,6 +124,7 @@ class CalibrationHarness:
         finally:
             self.progress = None
 
+    @activity.marks("calibrating", "Verifica che cosa sa fare davvero")
     async def run_session(self) -> None:
         last = await store.last_session()
         if last is not None and last.verified_at is None:

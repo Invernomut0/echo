@@ -5,6 +5,7 @@ import { rateInteraction, streamInteract, type MemorySources, type StateResponse
 import { fmtMs, fmtWhen } from '../lib/format'
 import { describeTool } from '../lib/tools'
 import { AGENT_LABELS, DRIVE_COLORS, DRIVE_HINTS, DRIVE_LABELS, moodOf } from '../lib/theme'
+import EchoStatus from './EchoStatus'
 import { Meter } from './ui'
 import EchoMark from './EchoMark'
 import MarkdownContent from './Markdown'
@@ -416,6 +417,7 @@ function ChatSide({ state, last }: { state: StateResponse | null; last?: Message
   ].filter(([, n]) => n) as [string, number][]
   return (
     <aside className="chat-side" aria-label="Dettagli">
+      <EchoStatus />
       <h3>Ultima risposta</h3>
       {!last ? <p className="text-muted">Qui vedi tempi, ricordi, agenti e strumenti usati per rispondere.</p> : (
         <>

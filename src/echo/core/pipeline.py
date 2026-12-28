@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from echo.core import activity
 from echo.agents.orchestrator import Orchestrator
 from echo.consolidation.scheduler import ConsolidationScheduler
 from echo.core import runtime_state
@@ -206,6 +207,9 @@ class CognitivePipeline:
         await harness.startup()
         register_evolution_tools(mcp_manager)
         await evolution.startup(self)
+        from echo.autonomy.engine import autonomy
+
+        await autonomy.start(self)
         self._ready = True
 
         # ECHO does NOT trigger loading — the model must be pre-loaded by the user.
@@ -260,6 +264,9 @@ class CognitivePipeline:
         from echo.calibration.harness import harness
         from echo.evolution.engine import evolution
 
+        from echo.autonomy.engine import autonomy
+
+        await autonomy.stop()
         await evolution.stop()
         await harness.stop()
         await self.cron.shutdown()
@@ -354,6 +361,8 @@ class CognitivePipeline:
             self.last_turn = turn
             track(turn.metrics)
             mark_generating()
+            answering = activity.doing("answering", turn.user_input[:120])
+            answering.__enter__()
             try:
                 await bus.publish(CognitiveEvent(
                     topic=EventTopic.USER_INPUT,
@@ -421,6 +430,7 @@ class CognitivePipeline:
                 await turn.metrics.save()
                 raise
             finally:
+                answering.__exit__(None, None, None)
                 mark_idle()
                 track(None)
             turn.metrics.total_ms = elapsed_ms()

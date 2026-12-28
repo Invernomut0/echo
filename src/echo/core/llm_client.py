@@ -10,13 +10,14 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
 
 import httpx
 from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from echo.core import activity
 from echo.core.config import settings
 from echo.core.embeddings import embeddings
 from echo.core.llm_providers import (
@@ -55,6 +56,11 @@ def _select_request_tools(mcp_manager: Any, messages: list[dict[str, Any]]) -> l
         logger.debug("Tool payload: %d schema(s) selected for this request", len(tools))
     return tools
 
+
+
+def _chars(messages: list[dict[str, Any]]) -> int:
+    """Rough size of a conversation, tool calls included."""
+    return sum(len(str(m.get("content") or "")) + len(json.dumps(m.get("tool_calls") or "")) for m in messages)
 
 class _RateLimiter:
     """Simple async token-bucket rate limiter.
@@ -251,12 +257,20 @@ class LLMClient:
         max_tokens: int = 8192,
         max_tool_rounds: int = 8,
         model: str | None = None,
+        max_tool_result_chars: int | None = None,
+        max_prompt_chars: int | None = None,
+        before_round: Callable[[], Awaitable[Any]] | None = None,
     ) -> AsyncGenerator[str | dict[str, Any], None]:
         """Stream the reply, running the MCP tools the model asks for along the way.
 
         Yields text deltas and dicts: ``_status`` (one line for the user) and the
         ``_step`` / ``_thinking`` events of :mod:`echo.core.turn_steps`. After ``max_tool_rounds`` one
         last round without tools guarantees an answer.
+
+        ``max_tool_result_chars`` cuts each tool result the model reads; once the conversation
+        passes ``max_prompt_chars`` the next round has no tools, so a long run of tools ends
+        with an answer instead of overflowing the context window. ``before_round`` is awaited
+        before every round: background work uses it to let a person's answer go first.
         """
         from echo.mcp import mcp_manager  # noqa: PLC0415 — circular import
 
@@ -267,9 +281,19 @@ class LLMClient:
         )
         spoke = False
         for remaining in range(max_tool_rounds, -1, -1):
+            if before_round is not None:
+                await before_round()
             if remaining == 0:
                 logger.warning("[MCP] %d tool rounds used, asking for an answer", max_tool_rounds)
                 request.tools = []
+            elif max_prompt_chars and request.tools and _chars(request.messages) > max_prompt_chars:
+                logger.warning("[MCP] conversation past %d chars, asking for an answer", max_prompt_chars)
+                request.tools = []
+                request.messages.append({"role": "user", "content": (
+                    "You have used enough tools for now: the conversation is near the model's context "
+                    "limit. Answer now with what you have."
+                )})
+                remaining = 0
             asked: ToolRequest | None = None
             text = False
             thinking: Step | None = None
@@ -307,11 +331,18 @@ class LLMClient:
                     json.dumps(arguments, ensure_ascii=False, indent=2) if arguments else ""
                 ))
                 yield step.start()
-                result = await mcp_manager.call_tool(call.name, arguments)
+                with activity.doing("tool", call.name):
+                    result = await mcp_manager.call_tool(call.name, arguments)
                 yield step.end(
                     failed=result.startswith(("[MCP ERROR]", "[Internal tool error]")),
                     result=clip(result),
                 )
+                if max_prompt_chars and _chars(request.messages) > max_prompt_chars:
+                    # Many calls in one round: keep the context for the answer.
+                    result = "[result withheld: the conversation is near the context limit]"
+                elif max_tool_result_chars and len(result) > max_tool_result_chars:
+                    result = (f"{result[:max_tool_result_chars]}\n… [{len(result) - max_tool_result_chars} "
+                              "characters cut: ask for a smaller part if you need more]")
                 request.messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": result}
                 )

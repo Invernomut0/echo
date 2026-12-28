@@ -21,6 +21,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from echo.core import activity
 from echo.core import runtime_state
 from echo.core.background_budget import Priority, background_budget
 from echo.core.event_bus import bus
@@ -171,6 +172,7 @@ class ConsolidationScheduler:
     # Phase runners
     # ------------------------------------------------------------------
 
+    @activity.marks("consolidating", "Riordina i ricordi")
     async def _run_light(self) -> ConsolidationReport:
         from echo.consolidation.sleep_phase import ConsolidationPhase
         from echo.core.user_activity import wait_if_generating as _wait_gen  # noqa: PLC0415
@@ -498,6 +500,7 @@ class ConsolidationScheduler:
 
         return report
 
+    @activity.marks("dreaming", "Sogna e collega i ricordi")
     async def _run_deep(self) -> ConsolidationReport:
         from echo.consolidation.dream_phase import DreamPhase
         from echo.consolidation.sleep_phase import ConsolidationPhase
@@ -812,6 +815,7 @@ class ConsolidationScheduler:
         self._last_light_at = datetime.now(timezone.utc)
         return report
 
+    @activity.marks("dreaming", "Sogna e collega i ricordi")
     async def trigger_rem_now(self) -> DreamEntry:
         """Manually trigger the full REM phase (no extra decay step)."""
         from echo.consolidation.dream_phase import DreamPhase

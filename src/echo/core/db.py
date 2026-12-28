@@ -73,6 +73,7 @@ _MIGRATIONS: list[tuple[str, str, str]] = [
     ("initiative_log", "ref", "TEXT NOT NULL DEFAULT ''"),
     ("turn_metrics", "question", "TEXT NOT NULL DEFAULT ''"),
     ("turn_metrics", "answer", "TEXT NOT NULL DEFAULT ''"),
+    ("autonomy_beats", "kind", "VARCHAR NOT NULL DEFAULT ''"),
 ]
 
 
@@ -114,6 +115,7 @@ async def init_db() -> None:
     import echo.evolution.store  # noqa: F401
     import echo.calibration.store  # noqa: F401
     import echo.pytools.store  # noqa: F401
+    import echo.autonomy.store  # noqa: F401
     import echo.initiative.engine  # noqa: F401  — creates initiative_log table
 
     engine = _get_engine()
