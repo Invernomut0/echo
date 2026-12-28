@@ -1,5 +1,5 @@
 import {
-  BookOpen, CalendarClock, Clock, Dna, FilePen, FileSearch, FileText, FolderTree, Gauge, GitBranch, Globe,
+  BookOpen, CalendarClock, Clock, Code, Dna, FilePen, FileSearch, FileText, FolderTree, Gauge, GitBranch, Globe,
   ListChecks, Palette, Search, Target, Terminal, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -20,6 +20,7 @@ const SOURCES: Record<string, string> = {
   fetch: 'Web',
   datetime: 'Orologio',
   bash: 'Terminale',
+  pytool: 'Tool Python',
 }
 
 const KNOWN: Record<string, [string, LucideIcon]> = {
@@ -58,6 +59,10 @@ const KNOWN: Record<string, [string, LucideIcon]> = {
   cron_update_task: ['Cambia un’attività', CalendarClock],
   cron_delete_task: ['Elimina un’attività', CalendarClock],
   cron_trigger_task: ['Avvia un’attività', CalendarClock],
+  pytool_create: ['Si scrive un tool in Python', Code],
+  pytool_update: ['Corregge un suo tool', Code],
+  pytool_list: ['Guarda i suoi tool', Code],
+  pytool_run: ['Esegue un suo tool', Code],
   get_current_time: ['Guarda l’ora', Clock],
   get_current_datetime: ['Guarda l’ora', Clock],
   run_command: ['Esegue un comando', Terminal],

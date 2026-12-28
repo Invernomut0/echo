@@ -1,6 +1,6 @@
 import {
   Activity, BookMarked, BookOpen, CalendarClock, Compass, Database, Dna, FileText, Gauge, LayoutDashboard, MessageSquare,
-  Moon, Network, Palette, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target,
+  Moon, Network, Palette, Route, ScrollText, Settings, SlidersHorizontal, Sprout, Target, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -45,6 +45,7 @@ export const GROUPS: { label: string | null; pages: Page[] }[] = [
       { id: 'evolution', label: 'Evoluzione', about: 'Che cosa ECHO prova a cambiare in sé stesso, e con quale risultato', icon: Dna },
       { id: 'goals', label: 'Obiettivi', about: 'Che cosa ECHO sta cercando di ottenere', icon: Target },
       { id: 'curiosity', label: 'Curiosità', about: 'Ricerche autonome e interessi', icon: Compass },
+      { id: 'tools', label: 'Tools', about: 'Gli strumenti in Python che ECHO si è scritto, da attivare o disattivare', icon: Wrench },
       { id: 'cron', label: 'Attività pianificate', about: 'Compiti che si ripetono nel tempo', icon: CalendarClock },
       { id: 'heartbeat', label: 'Registro', about: 'Che cosa è successo in background', icon: ScrollText },
     ],

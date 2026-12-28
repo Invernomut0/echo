@@ -53,6 +53,9 @@ instead of mixing models. To switch on purpose, use `POST /api/memory/reindex`.
 | `BACKGROUND_TOKEN_BUDGET_PER_HOUR` | `100000` | Ceiling for autonomous work, prompts included; curiosity keeps 25% and consolidation 15% for themselves; `0` removes it |
 | `CALIBRATION_AUTO` | `true` | Run a calibration session when ECHO has been idle for 15 minutes |
 | `CALIBRATION_INTERVAL_H` | `20` | Hours between automatic sessions, about 14 calls each |
+| `PYTOOLS_TIMEOUT_S` | `30` | Seconds a [Python tool](../modules/22-python-tools.md) may run before it is killed (1–600) |
+| `PYTOOLS_WORKDIR` | `data/tools` | Working folder of the Python tools |
+| `PYTOOLS_AUTO_ENABLE` | `true` | `false`: the tools ECHO writes start disabled until you enable them on the Tools page |
 
 See [Performance](performance.md) for what each one costs.
 

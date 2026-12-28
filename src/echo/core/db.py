@@ -113,6 +113,7 @@ async def init_db() -> None:
     import echo.self_model.metacognition  # noqa: F401
     import echo.evolution.store  # noqa: F401
     import echo.calibration.store  # noqa: F401
+    import echo.pytools.store  # noqa: F401
     import echo.initiative.engine  # noqa: F401  — creates initiative_log table
 
     engine = _get_engine()

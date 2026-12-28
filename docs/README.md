@@ -35,6 +35,7 @@
 | 19 | Metacognitive Awareness | [modules/19-metacognition.md](modules/19-metacognition.md) |
 | 20 | Evolution (trials, promotion, rollback, goals) | [modules/20-evolution.md](modules/20-evolution.md) |
 | 21 | Gallery (artworks drawn by ECHO) | [modules/21-gallery.md](modules/21-gallery.md) |
+| 22 | Python Tools (tools ECHO writes and runs) | [modules/22-python-tools.md](modules/22-python-tools.md) |
 
 ### API Reference
 - [REST API](api/rest-api.md) — all HTTP endpoints with request/response schemas

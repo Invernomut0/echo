@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     calibration_auto: bool = True
     calibration_interval_h: int = Field(default=20, ge=1)
 
+    # Python tools written by ECHO run in a separate interpreter, in this folder,
+    # and are killed after this many seconds. With auto_enable off, the tools ECHO
+    # writes start disabled and wait for the user to enable them on the Tools page.
+    pytools_workdir: Path = Path("data/tools")
+    pytools_timeout_s: int = Field(default=30, ge=1, le=600)
+    pytools_auto_enable: bool = True
+
     # Cognitive parameters
     max_workspace_slots: int = 7
     consolidation_interval_seconds: int = 3600

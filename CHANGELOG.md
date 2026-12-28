@@ -9,6 +9,13 @@ Format: [version] — date, grouped by category.
 
 ### Added
 
+- **Python tools.** ECHO writes its own tools in Python (`echo__pytool_create`, `_update`,
+  `_list`, `_run`), tests them and calls each enabled one as `pytool__<name>`. They run in a
+  separate interpreter without ECHO's secrets, in `data/tools/`, killed after
+  `PYTOOLS_TIMEOUT_S` (default 30); `PYTOOLS_AUTO_ENABLE=false` makes the ones ECHO writes wait
+  for your approval. The new **Tools** page lists them with their code and last
+  outcome, lets you enable, disable, edit, try, write or delete them. See
+  [module 22](docs/modules/22-python-tools.md).
 - `EVOLUTION_TIMEOUT_S` (default 3600): the longest an evaluation, a check (tests, mypy,
   frontend build) or a model call of a trial may take. Model calls used to give up after 300 s
   of silence and the checks after 5–10 minutes.

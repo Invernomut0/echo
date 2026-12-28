@@ -1434,3 +1434,75 @@ export async function writeGrowthEntry(): Promise<{ written: boolean; reason?: s
   if (!r.ok) throw new Error(`self-growth write: ${r.status}`)
   return r.json()
 }
+
+// ── Python tools ───────────────────────────────────────────────────────────
+export interface PythonTool {
+  name: string
+  description: string
+  /** JSON Schema of the arguments of run(). */
+  parameters: { type: 'object'; properties: Record<string, { type?: string; description?: string }>; required?: string[] }
+  code: string
+  enabled: boolean
+  origin: 'chat' | 'user'
+  created_at: string
+  updated_at: string
+  run_count: number
+  last_run_at: string | null
+  last_ok: boolean | null
+  last_error: string
+  last_duration_ms: number
+  /** The name the model calls it by. */
+  call_as: string
+}
+
+export interface PythonToolsState {
+  items: PythonTool[]
+  total: number
+  enabled: number
+  /** Whether the tools ECHO writes start enabled. */
+  auto_enable: boolean
+}
+
+export interface PythonToolDraft {
+  name?: string
+  description?: string
+  code?: string
+  parameters?: Record<string, unknown>
+  enabled?: boolean
+}
+
+export interface PythonToolRun {
+  ok: boolean
+  result?: unknown
+  error?: string
+  traceback?: string
+  stdout?: string
+  stderr?: string
+  duration_ms?: number
+}
+
+async function toolsCall<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const r = await apiFetch(`${BASE}/tools${path}`, {
+    ...init,
+    headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
+  })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}))
+    throw new Error(typeof body.detail === 'string' ? body.detail : `tools: ${r.status}`)
+  }
+  return r.json()
+}
+
+export const fetchPythonTools = () => toolsCall<PythonToolsState>('')
+
+export const createPythonTool = (draft: PythonToolDraft) =>
+  toolsCall<PythonTool>('', { method: 'POST', body: JSON.stringify(draft) })
+
+export const updatePythonTool = (name: string, draft: PythonToolDraft) =>
+  toolsCall<PythonTool>(`/${encodeURIComponent(name)}`, { method: 'PATCH', body: JSON.stringify(draft) })
+
+export const runPythonTool = (name: string, args: Record<string, unknown>) =>
+  toolsCall<PythonToolRun>(`/${encodeURIComponent(name)}/run`, { method: 'POST', body: JSON.stringify({ arguments: args }) })
+
+export const deletePythonTool = (name: string) =>
+  toolsCall<{ ok: boolean }>(`/${encodeURIComponent(name)}`, { method: 'DELETE' })

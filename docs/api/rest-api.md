@@ -218,6 +218,30 @@ Removes an artwork. `404` if unknown.
 
 ---
 
+### Python tools
+
+#### `GET /api/tools`
+All tools, by name: `name`, `description`, `parameters` (JSON Schema), `code`, `enabled`,
+`origin` (`chat` or `user`), `call_as` (`pytool__<name>`), `run_count`, `last_run_at`, `last_ok`,
+`last_error`, `last_duration_ms`; plus `total`, `enabled` and `auto_enable`.
+
+#### `POST /api/tools`
+Body `{"name": "word_count", "description": "...", "code": "def run(text): ...", "parameters": {...}, "enabled": true}`.
+`201`, or `422` with the reason when the name, code or schema is invalid or the name is taken.
+
+#### `PATCH /api/tools/{name}`
+Any of `description`, `code`, `parameters`, `enabled`. Disabling removes the tool from the
+model's tool list at once. `404` if unknown, `422` if invalid.
+
+#### `POST /api/tools/{name}/run`
+Body `{"arguments": {...}}`. Runs the tool in a separate process and returns `ok`, `result` or
+`error` and `traceback`, `stdout`, `stderr`, `duration_ms`. A disabled tool returns `ok: false`.
+
+#### `DELETE /api/tools/{name}`
+Removes a tool. `404` if unknown.
+
+---
+
 ### Pipeline
 
 #### `GET /api/pipeline/trace`

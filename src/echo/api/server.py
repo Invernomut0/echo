@@ -25,6 +25,7 @@ from echo.api.routers import calibration as calibration_router
 from echo.api.routers import kernel as kernel_router
 from echo.api.routers import evolution as evolution_router
 from echo.api.routers import gallery as gallery_router
+from echo.api.routers import pytools as pytools_router
 from echo.api.security import AccessControlMiddleware
 from echo.api.schemas import HealthResponse, LLMHealthResponse
 from echo import __version__
@@ -128,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(calibration_router.router)
     app.include_router(evolution_router.router)
     app.include_router(gallery_router.router)
+    app.include_router(pytools_router.router)
 
     # Health check
     @app.get("/health", response_model=HealthResponse, tags=["health"])

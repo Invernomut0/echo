@@ -37,6 +37,7 @@ dependencies = [
     # MCP client support
     "mcp>=1.9.0",
     "pypdf>=6.10.2",
+    "jsonschema>=4.20",
 ]
 
 [project.optional-dependencies]

@@ -557,6 +557,13 @@ class MCPClientManager:
         self._internal_tools[qualified_name] = (openai_def, handler)
         logger.debug("[MCP] Registered internal tool: %s", qualified_name)
 
+    def unregister_internal_tool(self, qualified_name: str) -> None:
+        if self._internal_tools.pop(qualified_name, None) is not None:
+            logger.debug("[MCP] Unregistered internal tool: %s", qualified_name)
+
+    def internal_tool_names(self) -> list[str]:
+        return list(self._internal_tools)
+
     # ------------------------------------------------------------------
     # Status
     # ------------------------------------------------------------------
