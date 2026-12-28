@@ -143,7 +143,7 @@ async def write_entry(pipeline: Any, *, force: bool = False) -> dict[str, Any]:
         language=_LANGUAGES.get(settings.echo_language, settings.echo_language),
         date=today, since=since.astimezone().strftime("%Y-%m-%d %H:%M"),
         facts="\n\n".join(facts.lines),
-    )}], temperature=0.6, max_tokens=2500)
+    )}], temperature=0.6, max_tokens=6000)
     entry = _clean(reply, today)
     if len(entry) < 40:
         return {"written": False, "reason": "Il modello non ha scritto una voce leggibile."}

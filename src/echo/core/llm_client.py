@@ -219,7 +219,7 @@ class LLMClient:
         messages: list[dict[str, Any]],
         *,
         temperature: float = 0.7,
-        max_tokens: int = 1024,
+        max_tokens: int = 4096,
         model: str | None = None,
         extra: dict[str, Any] | None = None,
         timeout_s: float | None = None,
@@ -233,7 +233,7 @@ class LLMClient:
         messages: list[dict[str, Any]],
         *,
         temperature: float = 0.7,
-        max_tokens: int = 1024,
+        max_tokens: int = 4096,
         model: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """Stream the reply to *messages*."""
@@ -248,7 +248,7 @@ class LLMClient:
         messages: list[dict[str, Any]],
         *,
         temperature: float = 0.7,
-        max_tokens: int = 2048,
+        max_tokens: int = 8192,
         max_tool_rounds: int = 8,
         model: str | None = None,
     ) -> AsyncGenerator[str | dict[str, Any], None]:

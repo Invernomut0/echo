@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     # and are killed after this many seconds. With auto_enable off, the tools ECHO
     # writes start disabled and wait for the user to enable them on the Tools page.
     pytools_workdir: Path = Path("data/tools")
-    pytools_timeout_s: int = Field(default=30, ge=1, le=600)
+    pytools_timeout_s: int = Field(default=300, ge=1, le=600)
     pytools_auto_enable: bool = True
 
     # Cognitive parameters
@@ -223,7 +223,7 @@ class Settings(BaseSettings):
 
     # Self-prediction timeout (seconds).
     # It runs next to the answer and is read after it, so a slow model costs nothing here.
-    predict_timeout_s: float = 60.0
+    predict_timeout_s: float = 300.0
 
     # Maximum concurrent LLM calls for agent deliberation.
     # Agents are the main latency contributor on the critical path: running them
@@ -271,7 +271,7 @@ class Settings(BaseSettings):
     # cycle at roughly 25%.
     # Prompts count too: one chat turn is about 20,000 tokens. Curiosity keeps 25% of it,
     # consolidation 15% (see echo.core.background_budget).
-    background_token_budget_per_hour: int = 100_000
+    background_token_budget_per_hour: int = 500_000
 
     # ---------------------------------------------------------------------------
     # LLM max_tokens per call category
@@ -283,63 +283,62 @@ class Settings(BaseSettings):
     # User-facing: agents deliberation + final synthesis
     # NOTE: thinking models (gemma-4, QwQ, DeepSeek-R1) spend ~80-90% of max_tokens
     # on internal reasoning. Set high enough that content tokens remain after thinking.
-    # synthesis: 1024 is too low — thinking eats ~600, leaving only ~400 for output.
-    # Raise to 3072 so detailed responses (~800 content tokens) complete without cutoff.
-    llm_max_tokens_agent: int = 1024         # each specialist agent (Analyst, Explorer …)
-    llm_max_tokens_synthesis: int = 3072     # orchestrator final answer
+    # Generous limits: a cut-off answer costs more than unused headroom, which is free.
+    llm_max_tokens_agent: int = 4096         # each specialist agent (Analyst, Explorer …)
+    llm_max_tokens_synthesis: int = 8192     # orchestrator final answer
 
     # User-facing: self-prediction (pre-response internal forecast)
-    llm_max_tokens_self_prediction: int = 600
+    llm_max_tokens_self_prediction: int = 1500
 
     # User-facing: motivational drive scoring (post-interaction)
-    llm_max_tokens_drive_scoring: int = 1200
+    llm_max_tokens_drive_scoring: int = 2048
 
     # User-facing: bootstrap identity beliefs at first startup
-    llm_max_tokens_bootstrap: int = 1024
+    llm_max_tokens_bootstrap: int = 4096
 
     # Reflection (every N interactions)
-    llm_max_tokens_reflection: int = 1024
+    llm_max_tokens_reflection: int = 3072
 
     # Consolidation / sleep cycles
-    llm_max_tokens_consolidation_patterns: int = 1024   # pattern extraction
-    llm_max_tokens_consolidation_dedup: int = 400        # duplicate detection
-    llm_max_tokens_dream: int = 600                      # dream narrative
-    llm_max_tokens_creative_synthesis: int = 500         # creative bridge
-    llm_max_tokens_swarm_dream: int = 600                # swarm dream persona
+    llm_max_tokens_consolidation_patterns: int = 3072   # pattern extraction
+    llm_max_tokens_consolidation_dedup: int = 1024        # duplicate detection
+    llm_max_tokens_dream: int = 2048                      # dream narrative
+    llm_max_tokens_creative_synthesis: int = 2048         # creative bridge
+    llm_max_tokens_swarm_dream: int = 2048                # swarm dream persona
 
     # Curiosity / autonomous learning
-    llm_max_tokens_topic_extraction: int = 1200         # extract topics from memories
-    llm_max_tokens_zpd_topics: int = 1200               # ZPD adjacent topic suggestion
-    llm_max_tokens_goal_reflect: int = 5000             # goal reflection & planning
-    llm_max_tokens_goal_pursue: int = 4000              # goal search interpretation
-    llm_max_tokens_interest_infer: int = 600            # interest topic inference
+    llm_max_tokens_topic_extraction: int = 3000         # extract topics from memories
+    llm_max_tokens_zpd_topics: int = 3000               # ZPD adjacent topic suggestion
+    llm_max_tokens_goal_reflect: int = 8192             # goal reflection & planning
+    llm_max_tokens_goal_pursue: int = 8192              # goal search interpretation
+    llm_max_tokens_interest_infer: int = 1500            # interest topic inference
 
     # Initiative engine (proactive messages)
-    llm_max_tokens_initiative_insight: int = 800        # daily insight generation
-    llm_max_tokens_initiative_question: int = 600       # question generation
-    llm_max_tokens_initiative_reflection: int = 600     # proactive self-reflection
+    llm_max_tokens_initiative_insight: int = 2048        # daily insight generation
+    llm_max_tokens_initiative_question: int = 1500       # question generation
+    llm_max_tokens_initiative_reflection: int = 1500     # proactive self-reflection
 
     # Learning / self-evaluation
-    llm_max_tokens_meta_insight: int = 600              # meta-learning insight
-    llm_max_tokens_skill_assessment: int = 800          # skill self-assessment
+    llm_max_tokens_meta_insight: int = 1500              # meta-learning insight
+    llm_max_tokens_skill_assessment: int = 2048          # skill self-assessment
 
     # Memory
-    llm_max_tokens_associative_cross: int = 600         # cross-pollination check
-    llm_max_tokens_associative_cluster: int = 800       # temporal clustering
-    llm_max_tokens_semantic_dedup: int = 500            # semantic dedup check
-    llm_max_tokens_semantic_conflict: int = 400         # conflict detection
-    llm_max_tokens_semantic_merge: int = 400            # merge suggestion
+    llm_max_tokens_associative_cross: int = 1500         # cross-pollination check
+    llm_max_tokens_associative_cluster: int = 2048       # temporal clustering
+    llm_max_tokens_semantic_dedup: int = 1024            # semantic dedup check
+    llm_max_tokens_semantic_conflict: int = 1024         # conflict detection
+    llm_max_tokens_semantic_merge: int = 1024            # merge suggestion
 
     # Wiki document processing
-    llm_max_tokens_wiki_ingest: int = 3000              # full doc extraction
-    llm_max_tokens_wiki_page: int = 1500                # entity/concept page write
-    llm_max_tokens_wiki_update: int = 1200              # page update
-    llm_max_tokens_wiki_interaction: int = 1000         # post-interaction update
-    llm_max_tokens_wiki_search: int = 1500              # search results page
+    llm_max_tokens_wiki_ingest: int = 8192              # full doc extraction
+    llm_max_tokens_wiki_page: int = 4096                # entity/concept page write
+    llm_max_tokens_wiki_update: int = 3072              # page update
+    llm_max_tokens_wiki_interaction: int = 2048         # post-interaction update
+    llm_max_tokens_wiki_search: int = 4096              # search results page
 
     # Self-model
-    llm_max_tokens_echo_md: int = 2048                  # echo.md self-rewrite
-    llm_max_tokens_metacognition: int = 300             # cognitive model review
+    llm_max_tokens_echo_md: int = 6000                  # echo.md self-rewrite
+    llm_max_tokens_metacognition: int = 1024             # cognitive model review
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

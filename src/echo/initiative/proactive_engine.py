@@ -194,7 +194,7 @@ class ProactiveEchoEngine:
                     {"role": "user", "content": _EVAL_PROMPT.format(**state)},
                 ],
                 temperature=0.7,
-                max_tokens=1500,
+                max_tokens=3000,
             ):
                 if isinstance(delta, str):
                     chunks.append(delta)

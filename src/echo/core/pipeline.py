@@ -53,7 +53,7 @@ from echo.workspace.global_workspace import GlobalWorkspace
 logger = logging.getLogger(__name__)
 
 # Upper bound on the background belief bootstrap, retries included.
-_BOOTSTRAP_TIMEOUT_S: float = 120.0
+_BOOTSTRAP_TIMEOUT_S: float = 300.0
 _RECALL_EMBED_TIMEOUT_S: float = 5.0
 
 _BOOTSTRAP_PROMPT = """\

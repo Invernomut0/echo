@@ -75,7 +75,7 @@ class WikiSyncEngine:
         if token:
             headers["Authorization"] = f"Bearer {token}"
 
-        async with httpx.AsyncClient(timeout=30.0, headers=headers) as client:
+        async with httpx.AsyncClient(timeout=300.0, headers=headers) as client:
             # Check if repo has new commits since last sync
             try:
                 r = await client.get(f"{_GITHUB_API}/repos/{owner}/{repo}/commits/HEAD")

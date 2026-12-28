@@ -12,7 +12,7 @@ easily starve the foreground. These are the knobs that matter.
 | `MAX_CONCURRENT_AGENT_CALLS` | `3` | Specialist agents deliberate in parallel. Serial execution multiplies your wait by the number of active agents — this matters most when agents do run. Match it to the parallel slots your backend exposes (LM Studio shows *Parallel N* next to the loaded model). |
 | `AGENT_ROUTING` | `auto` | When specialist agents deliberate before the answer, each one an extra call. `auto`: at most 3, only for complex requests. `always`: on everything but greetings. `off`: one call per message. |
 | `SELF_PREDICTION_INTERVAL` | `3` | Forecast the answer and compare it every N interactions. It runs alongside the answer and never delays it. |
-| `PREDICT_TIMEOUT_S` | `10.0` | Caps the self-prediction call. |
+| `PREDICT_TIMEOUT_S` | `300` | Caps the self-prediction call. It runs next to the answer, so a slow model costs nothing. |
 
 The per-call rate limiter (`LLM_RATE_LIMIT_MIN_INTERVAL_S`, meant for the Cerebras
 free tier) is **automatically bypassed for `lm_studio` and `ollama`** — it held a
@@ -23,7 +23,7 @@ above.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `BACKGROUND_TOKEN_BUDGET_PER_HOUR` | `100000` | Sliding-hour ceiling on tokens (prompt and answer) used by autonomous work. Foreground calls are never counted. `0` disables it. |
+| `BACKGROUND_TOKEN_BUDGET_PER_HOUR` | `500000` | Sliding-hour ceiling on tokens (prompt and answer) used by autonomous work. Foreground calls are never counted. `0` disables it. |
 | `CONSOLIDATION_LIGHT_INTERVAL_S` | `900` | Light heartbeat period. Each beat also drives curiosity, initiative and proactive checks. |
 | `CURIOSITY_IDLE_THRESHOLD_SECONDS` | `900` | Idle time before curiosity may fire. |
 | `DRIVE_SCORING_INTERVAL` | `3` | Run LLM drive scoring every N interactions. |
@@ -50,8 +50,9 @@ task that calls the model every few minutes can no longer leave curiosity nothin
 
 **Reasoning models.** The `ECHO_LLM_MAX_TOKENS_*` limits include the model's reasoning. With
 a model that thinks before answering, a goal search with 1,200 tokens was cut in the middle
-of its JSON. Curiosity limits are 2,000–5,000; a cut answer keeps what was complete and is
-asked again once with twice the room.
+of its JSON. The defaults are generous (1,000–8,000 per call, 8,192 for the chat answer); a cut
+answer keeps what was complete and is asked again once with twice the room. Lower them only for a
+backend with a small context window, where prompt plus `max_tokens` must fit.
 
 **Batched extraction.** Wiki fact extraction and interest inference are *not* run
 per interaction. Exchanges are buffered (bounded at 20) and folded in with a single

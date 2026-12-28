@@ -50,7 +50,7 @@ class TestEnvAliases:
         assert Settings(_env_file=None).echo_language == "en"
 
     def test_default_applies_when_nothing_is_set(self) -> None:
-        assert Settings(_env_file=None).llm_max_tokens_agent == 1024
+        assert Settings(_env_file=None).llm_max_tokens_agent == 4096
 
 
 class TestFindUnmappedEnvVars:

@@ -38,7 +38,7 @@ async def _run(
     args: list[str],
     cwd: Path,
     extra_env: dict[str, str] | None = None,
-    timeout_s: float = 120.0,
+    timeout_s: float = 300.0,
 ) -> tuple[int, str, str]:
     """Run a command and return (returncode, stdout, stderr)."""
     proc = await asyncio.create_subprocess_exec(
@@ -262,7 +262,7 @@ def _free_port() -> int:
         return port
 
 
-async def starts(tree: Path, timeout_s: float = 90.0) -> str | None:
+async def starts(tree: Path, timeout_s: float = 300.0) -> str | None:
     """Start a server from *tree* on a database of the current version.
 
     Returns the error if the server does not answer.

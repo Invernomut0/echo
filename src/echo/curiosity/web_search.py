@@ -19,7 +19,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-_TIMEOUT = httpx.Timeout(20.0)
+_TIMEOUT = httpx.Timeout(300.0, connect=30.0)
 
 # Wikimedia (and many APIs) require a descriptive User-Agent that identifies
 # the application and provides a contact point.  Without this Wikipedia returns

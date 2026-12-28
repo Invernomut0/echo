@@ -24,7 +24,7 @@ from echo.memory.lexical import excerpt
 
 logger = logging.getLogger(__name__)
 
-_AGENT_TIMEOUT_S: float = 60.0  # per-agent LLM call timeout — must survive provider 429 retries
+_AGENT_TIMEOUT_S: float = 300.0  # per-agent LLM call timeout — must survive provider 429 retries
 
 # ---------------------------------------------------------------------------
 # Identity belief selection for the synthesis prompt

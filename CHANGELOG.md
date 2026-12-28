@@ -12,7 +12,7 @@ Format: [version] — date, grouped by category.
 - **Python tools.** ECHO writes its own tools in Python (`echo__pytool_create`, `_update`,
   `_list`, `_run`), tests them and calls each enabled one as `pytool__<name>`. They run in a
   separate interpreter without ECHO's secrets, in `data/tools/`, killed after
-  `PYTOOLS_TIMEOUT_S` (default 30); `PYTOOLS_AUTO_ENABLE=false` makes the ones ECHO writes wait
+  `PYTOOLS_TIMEOUT_S` (default 300); `PYTOOLS_AUTO_ENABLE=false` makes the ones ECHO writes wait
   for your approval. The new **Tools** page lists them with their code and last
   outcome, lets you enable, disable, edit, try, write or delete them. See
   [module 22](docs/modules/22-python-tools.md).
@@ -33,6 +33,13 @@ Format: [version] — date, grouped by category.
   are kept and shown only as images. See [module 21](docs/modules/21-gallery.md).
 
 ### Changed
+
+- Longer timeouts and more room to answer. Work that used to give up after 20–120 s now waits
+  up to 5 minutes: specialist agents, self-prediction (`PREDICT_TIMEOUT_S`), the first-start
+  beliefs, Python tools (`PYTOOLS_TIMEOUT_S`), web searches, wiki sync, model downloads and git
+  commands. Every `ECHO_LLM_MAX_TOKENS_*` default is 2–3× higher (chat answer 3,072 → 8,192,
+  agents 1,024 → 4,096) and so are the fixed limits of evolution, the growth journal, proactive
+  messages and the gallery. `BACKGROUND_TOKEN_BUDGET_PER_HOUR` goes from 100,000 to 500,000.
 
 - Every page now looks and works like the chat and the overview: the same cards, KPIs, meters,
   chips, buttons, forms and empty states, sentence-case labels and lucide icons. Rewritten:

@@ -294,7 +294,7 @@ class Evolution:
                     for name, s in params.SPECS.items()
                 ),
                 tried="\n".join(f"- {t.title}: {t.reason}" for t in past[:8]) or "(niente)",
-            )}], temperature=0.5, max_tokens=6000, timeout_s=settings.evolution_timeout_s)
+            )}], temperature=0.5, max_tokens=12_000, timeout_s=settings.evolution_timeout_s)
             plan = parse_json(reply)
             try:
                 changes = params.clean(dict(plan.get("modifiche") or {}))

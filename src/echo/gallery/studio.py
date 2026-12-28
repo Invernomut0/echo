@@ -136,7 +136,7 @@ class Studio:
         ]
         last: Exception | None = None
         for _ in range(attempts):
-            answer = await llm.chat(messages, temperature=0.9, max_tokens=12_000)
+            answer = await llm.chat(messages, temperature=0.9, max_tokens=16_000)
             try:
                 title, explanation, svg = parse_artwork(answer)
             except InvalidDrawing as e:

@@ -379,7 +379,7 @@ class KernelMemory:
         """Fetch one file, resuming a partial one, and check it against the published hash."""
         await asyncio.to_thread(MODELS_DIR.mkdir, parents=True, exist_ok=True)
         part = MODELS_DIR / f"{name}.part"
-        timeout = httpx.Timeout(30.0, read=60.0)
+        timeout = httpx.Timeout(30.0, read=300.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             head = await client.head(url, follow_redirects=False)
             if head.status_code >= 400:

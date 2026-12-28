@@ -62,7 +62,7 @@ class Usage:
 class ChatRequest:
     messages: list[dict[str, Any]]
     temperature: float = 0.7
-    max_tokens: int = 1024
+    max_tokens: int = 4096
     model: str | None = None
     tools: list[dict[str, Any]] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)

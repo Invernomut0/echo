@@ -47,7 +47,7 @@ interpreter, so its installed packages such as `httpx` are importable) and:
 
 - passes only the minimal environment of `core/subprocess_env.py`: no API keys, no `GITHUB_TOKEN`;
 - runs in its own working folder, `PYTOOLS_WORKDIR` (default `data/tools/`), where it may keep files;
-- is killed, with its whole process group, after `PYTOOLS_TIMEOUT_S` seconds (default 30);
+- is killed, with its whole process group, after `PYTOOLS_TIMEOUT_S` seconds (default 300, 5 minutes);
 - keeps at most 1 MB of each of stdout and stderr in the server, and stops a tool that writes more;
   8 000 characters of each are returned;
 - does not wait for processes the tool started and left running: once `run` has returned, the
