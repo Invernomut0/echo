@@ -1440,7 +1440,7 @@ export interface PythonTool {
   name: string
   description: string
   /** JSON Schema of the arguments of run(). */
-  parameters: { type: 'object'; properties: Record<string, { type?: string; description?: string }>; required?: string[] }
+  parameters: { type: 'object'; properties: Record<string, { type?: string; description?: string; default?: unknown }>; required?: string[] }
   code: string
   enabled: boolean
   origin: 'chat' | 'user'

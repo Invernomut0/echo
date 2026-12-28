@@ -19,10 +19,10 @@ const TEMPLATE_PARAMS = JSON.stringify(
 
 const EXAMPLE: Record<string, unknown> = { string: '', number: 0, integer: 0, boolean: false, array: [], object: {} }
 
-/** Arguments to start from, one per parameter. */
+/** Arguments to start from, one per parameter: its default, or an empty value of its type. */
 function exampleArgs(tool: PythonTool): string {
   const args = Object.fromEntries(
-    Object.entries(tool.parameters.properties ?? {}).map(([k, p]) => [k, EXAMPLE[p?.type ?? 'string'] ?? null]),
+    Object.entries(tool.parameters.properties ?? {}).map(([k, p]) => [k, p?.default ?? EXAMPLE[p?.type ?? 'string'] ?? null]),
   )
   return JSON.stringify(args, null, 2)
 }
