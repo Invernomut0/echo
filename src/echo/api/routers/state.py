@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter
 
 from echo.api.schemas import HistoryPoint, StateResponse
-from echo.core import activity
+from echo.core import activity, news
 from echo.core.pipeline import pipeline
 from echo.core.config import settings
 from echo.core.llm_providers import provider_model
@@ -28,6 +29,16 @@ async def get_state() -> StateResponse:
         llm_provider=settings.llm_provider,
         llm_model=provider_model(),
     )
+
+
+@router.post("/news")
+async def get_news(seen: dict[str, str]) -> dict[str, Any]:
+    """For each section, how many new things appeared since the time it was last opened.
+
+    ``now`` is the server's clock: the browser marks sections seen with it, since the rows are
+    stamped by the server and the browser's clock may differ.
+    """
+    return {"now": datetime.now(UTC).isoformat(), "counts": await news.counts(seen)}
 
 
 @router.get("/activity")

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { fetchActivity, type Activity, type ActivityState } from '../api'
 import { usePoll } from '../hooks'
 import { describeTool } from '../lib/tools'
-import EchoMark from './EchoMark'
+import { portraitFor } from '../lib/portraits'
+import EchoPortrait from './EchoPortrait'
 import '../css/status.css'
 
 export const ACTIVITY: Record<ActivityState, { label: string; idle?: string }> = {
@@ -34,7 +35,7 @@ function detailOf(a: Activity): string {
   return a.detail
 }
 
-/** What ECHO is doing right now, with its mark moving accordingly. */
+/** What ECHO is doing right now, with a picture of it doing it. */
 export default function EchoStatus() {
   const [activity, setActivity] = useState<Activity | null>(null)
   const [failed, setFailed] = useState(false)
@@ -65,7 +66,10 @@ export default function EchoStatus() {
 
   return (
     <section className={`echo-status echo-status--${state}`} aria-label="Che cosa sta facendo ECHO">
-      <div className="echo-status-mark"><EchoMark size={30} state={failed ? 'idle' : state} /></div>
+      <EchoPortrait
+        portrait={failed ? 'sleeping' : portraitFor(state, activity?.detail)}
+        label={failed ? 'ECHO non raggiungibile' : ACTIVITY[state].label}
+      />
       <div className="echo-status-text">
         <strong aria-live="polite">{failed ? 'Non raggiungibile' : ACTIVITY[state].label}</strong>
         {!failed && activity && <span className="echo-status-detail" title={activity.detail}>{detailOf(activity)}</span>}

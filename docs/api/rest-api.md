@@ -225,6 +225,15 @@ What ECHO is doing now: `state` (`idle`, `answering`, `tool`, `acting`, `researc
 `consolidating`, `dreaming`, `drawing`, `evolving`, `calibrating`), `detail`, `since` (Unix
 seconds), `foreground`, `also` (other work running), and `heartbeat` (`enabled`, `next_beat_at`).
 
+#### `POST /api/state/news`
+Body: for each sidebar section, when it was last opened (ISO 8601), e.g.
+`{"gallery": "2026-12-28T10:00:00Z", "goals": "…"}`. Answer: how many new things each section has
+since then, at most 99: `autonomy` (beats in which ECHO acted), `evolution` (trials), `goals`
+(created or achieved), `curiosity` (findings stored), `tools` (Python tools created), `cron` (failed
+runs), `gallery` (artworks), `consolidation` (dreams), `calibration` (sessions), `growth` and
+`personality` (1 if the journal or `data/echo.md` changed), `wiki` (pages changed). Unknown
+sections and unreadable times are left out or count 0.
+
 #### `GET /api/autonomy`
 Query `limit` (1–100). `enabled`, `running`, `next_beat_at`, `last_beat_at`, `last_skip`,
 `interval_min`, `idle_min`, `beats` (newest first: `question`, `decision`, `actions`, `outcome`,

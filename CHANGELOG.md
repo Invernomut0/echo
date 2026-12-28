@@ -25,8 +25,13 @@ Format: [version] — date, grouped by category.
   and nothing blocks it), and `echo__gallery_studio` to have the studio draw. The long ones run in
   the background.
 - **Live status** at the top of the chat's right column: what ECHO is doing now (thinking, using a
-  tool, acting on its own, exploring, dreaming, drawing…), with its mark animated in the state's
-  colour, and when the next heartbeat comes. `GET /api/state/activity`.
+  tool, acting on its own, exploring, dreaming, drawing…), with a picture of ECHO doing it —
+  thinking, working, reflecting, sleeping, waiting, creating a tool, drawing, consolidating its
+  memories, checking the wiki — and when the next heartbeat comes. `GET /api/state/activity`.
+- **Sidebar badges**: each section shows how many new things appeared since you last opened it —
+  beats, trials, goals, curiosity findings, tools, failed scheduled runs, artworks, dreams,
+  calibration sessions, journal, personality, wiki pages, and ECHO's replies in the chat while you
+  were elsewhere. Opening the section clears it. `POST /api/state/news`.
 
 - **Python tools.** ECHO writes its own tools in Python (`echo__pytool_create`, `_update`,
   `_list`, `_run`), tests them and calls each enabled one as `pytool__<name>`. They run in a

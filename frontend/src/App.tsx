@@ -5,6 +5,7 @@ import './shell.css'
 import { AUTH_EVENT } from './api'
 import { useEchoState, useGraph, useHistory, useLLMHealth } from './hooks'
 import { GROUPS, PAGES } from './pages'
+import { useNews } from './lib/news'
 import ChatPanel from './components/ChatPanel'
 import CommandPalette from './components/CommandPalette'
 import EchoMark from './components/EchoMark'
@@ -87,6 +88,7 @@ export default function App() {
   const { state, error, refresh: refreshState } = useEchoState()
   const history = useHistory()
   const { health, checking, refresh: recheck } = useLLMHealth()
+  const news = useNews(page)
 
   const go = useCallback((id: string) => {
     window.location.hash = `/${id}`
@@ -138,6 +140,11 @@ export default function App() {
               {g.pages.map((p) => (
                 <a key={p.id} href={`#/${p.id}`} aria-current={p.id === page ? 'page' : undefined} onClick={() => setNavOpen(false)}>
                   <p.icon size={16} aria-hidden />{p.label}
+                  {(news.counts[p.id] ?? 0) > 0 && (
+                    <span className="nav-badge" aria-label={`${news.counts[p.id]} novità`}>
+                      {news.counts[p.id] > 99 ? '99+' : news.counts[p.id]}
+                    </span>
+                  )}
                 </a>
               ))}
             </div>
@@ -184,7 +191,7 @@ export default function App() {
 
         {/* The chat stays mounted, so an answer keeps arriving while you look elsewhere. */}
         <div className="view" hidden={page !== 'chat'}>
-          <ErrorBoundary label="chat"><ChatPanel state={state} active={page === 'chat'} onTurnDone={refreshState} /></ErrorBoundary>
+          <ErrorBoundary label="chat"><ChatPanel state={state} active={page === 'chat'} onTurnDone={refreshState} onReply={news.replied} /></ErrorBoundary>
         </div>
         {setupOpened && (
           <div className="view" hidden={page !== 'setup'}>

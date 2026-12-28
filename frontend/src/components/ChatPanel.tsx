@@ -86,9 +86,11 @@ interface Props {
   /** False while another page is on screen. */
   active: boolean
   onTurnDone?: () => void
+  /** ECHO finished a reply (for the sidebar badge when the chat is not open). */
+  onReply?: () => void
 }
 
-export default function ChatPanel({ state, active, onTurnDone }: Props) {
+export default function ChatPanel({ state, active, onTurnDone, onReply }: Props) {
   const [messages, setMessages] = useState<Message[]>(loadMessages)
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
@@ -196,14 +198,17 @@ export default function ChatPanel({ state, active, onTurnDone }: Props) {
         thoughts.set(stepId, (thoughts.get(stepId) ?? '') + text)
         timer ??= setTimeout(flush, 40)
       },
-      onDone: (r) => finish({
-        interactionId: r.interactionId, memorySources: r.memorySources,
-        toolsUsed: r.tools, agents: r.agents, totalMs: r.totalMs,
-      }),
+      onDone: (r) => {
+        finish({
+          interactionId: r.interactionId, memorySources: r.memorySources,
+          toolsUsed: r.tools, agents: r.agents, totalMs: r.totalMs,
+        })
+        onReply?.()
+      },
       onError: (error) => finish({ error }),
     })
     stopRef.current = () => { abort(); finish({ stopped: true }) }
-  }, [onTurnDone])
+  }, [onTurnDone, onReply])
 
   const send = useCallback((text = input) => {
     const clean = text.trim()

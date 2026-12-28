@@ -1524,6 +1524,17 @@ export interface Activity {
   heartbeat: { enabled: boolean; next_beat_at: number | null }
 }
 
+/** For each section, how many new things appeared since the time it was last opened; `now` is the server's clock. */
+export async function fetchNews(seen: Record<string, string>): Promise<{ now: string; counts: Record<string, number> }> {
+  const r = await apiFetch(`${BASE}/state/news`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(seen),
+  })
+  if (!r.ok) throw new Error(`news: ${r.status}`)
+  return r.json()
+}
+
 export async function fetchActivity(): Promise<Activity> {
   const r = await apiFetch(`${BASE}/state/activity`)
   if (!r.ok) throw new Error(`activity: ${r.status}`)

@@ -1,6 +1,6 @@
 # Module 23: Inner Heartbeat and Live Status
 
-**Source:** `src/echo/autonomy/`, `src/echo/core/activity.py`, `src/echo/api/routers/autonomy.py`,
+**Source:** `src/echo/autonomy/`, `src/echo/core/activity.py`, `src/echo/core/news.py`, `src/echo/api/routers/autonomy.py`,
 `frontend/src/components/AutonomyPanel.tsx`, `frontend/src/components/EchoStatus.tsx`
 
 ## Inner heartbeat
@@ -89,15 +89,40 @@ runs with Telegram and only to send a message.
 | `idle` | In attesa | nothing running |
 
 When several run at once the one that matters most is shown (a tool, then the answer, then the
-heartbeat, …) and the others are listed. The chat shows it at the top of its right column, with
-ECHO's mark animated in the state's colour; when idle it says when ECHO was last busy and when the
-heartbeat beats next.
+heartbeat, …) and the others are listed. The chat shows it at the top of its right column, with a
+picture of ECHO doing it (`frontend/src/assets/echo-states/`, chosen in `lib/portraits.ts`) framed
+in the state's colour; the pictures cross-fade when the state changes:
+
+| Picture | When |
+|---|---|
+| Pensando | answering, curiosity cycle |
+| Lavorando | a tool, the heartbeat at work, evolution |
+| Riflettendo | the heartbeat deciding what to do, calibration, the journal, the personality review |
+| Dormendo | dreaming (deep consolidation), and when the backend cannot be reached |
+| In attesa | idle |
+| Creando un tool | `echo__pytool_create` / `_update`, or a beat that chose to create a tool |
+| Disegnando | the studio, a gallery tool |
+| Consolidando i ricordi | light consolidation, `echo__memory_consolidate` |
+| Controllando la Wiki | a wiki tool |
+
+When idle it says when ECHO was last busy and when the heartbeat beats next.
+
+## Sidebar badges
+
+Each section of the sidebar shows how many new things appeared since it was last opened — beats in
+which ECHO acted, trials, goals created or achieved, curiosity findings, new Python tools, failed
+scheduled runs, artworks, dreams, calibration sessions, a new journal entry, a changed
+personality, changed wiki pages — and, for the chat, ECHO's replies that arrived while you were
+elsewhere. Opening the section clears its badge. The browser keeps when each section was last
+opened (`localStorage`, `echo.seen.v1`; a section never opened starts from the first visit) and
+asks `POST /api/state/news` every 20 seconds.
 
 ## API
 
 | Method | Path | |
 |---|---|---|
 | GET | `/api/state/activity` | `state`, `detail`, `since`, `foreground`, `also`, `heartbeat` |
+| POST | `/api/state/news` | new things per section since the times given |
 | GET | `/api/autonomy?limit=20` | on/off, `running`, `next_beat_at`, `last_skip`, latest `beats`, `total` |
 | PUT | `/api/autonomy/enabled` | `{"enabled": true}` |
 | POST | `/api/autonomy/beat` | beat now; `202`, `409` while a beat is running |
