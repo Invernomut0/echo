@@ -34,6 +34,10 @@ Format: [version] — date, grouped by category.
 
 ### Changed
 
+- Python tools are told they have open internet access, and a failed network call returns a
+  hint that the error comes from that host. ECHO had taken two unreachable time services for a
+  blocked network.
+
 - Longer timeouts and more room to answer. Work that used to give up after 20–120 s now waits
   up to 5 minutes: specialist agents, self-prediction (`PREDICT_TIMEOUT_S`), the first-start
   beliefs, Python tools (`PYTOOLS_TIMEOUT_S`), web searches, wiki sync, model downloads and git

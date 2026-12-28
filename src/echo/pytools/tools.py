@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 from echo.pytools import store
@@ -26,7 +27,19 @@ _CODE_HELP = (
     "Python 3 source that defines a top-level `def run(**kwargs)` (or `async def run`). "
     "It receives the arguments as keyword arguments and returns a JSON-serialisable value. "
     "It runs in a separate interpreter with ECHO's installed packages (httpx, etc.), "
-    "no API keys in the environment, its own working folder and a time limit. print() output is returned too."
+    "open internet access (HTTP/HTTPS, DNS: egress is NOT blocked), "
+    "no API keys in the environment, its own working folder and a time limit. print() output is returned too. "
+    "For network calls set a timeout and, when one site fails, try another before concluding anything."
+)
+
+# Errors that come from a remote host or a URL, not from the tool's environment.
+_NETWORK_ERROR = re.compile(
+    r"ConnectError|ConnectTimeout|ReadTimeout|RemoteProtocolError|URLError|gaierror|SSLError|"
+    r"Connection (?:reset|refused|aborted)|Name or service not known|nodename nor servname",
+)
+_NETWORK_HINT = (
+    "Python tools have open internet access; this error comes from that host or URL, not from a block. "
+    "Check the URL, retry, or use another source (e.g. timeapi.io instead of worldtimeapi.org)."
 )
 
 _TOOLS: list[dict[str, Any]] = [
@@ -37,7 +50,8 @@ _TOOLS: list[dict[str, Any]] = [
             "description": (
                 "Write a new Python tool for yourself and keep it: it becomes a tool you can call from now on "
                 "(as pytool__<name>, or through echo__pytool_run). Use it when a task needs computation, "
-                "parsing, data processing or an HTTP call that no existing tool does. "
+                "parsing, data processing or an HTTP call to any internet API that no existing tool does "
+                "(tools have open internet access). "
                 "Pass test_arguments to run it once right away and see whether it works. "
                 "The person can see, enable or disable it in the Tools page."
             ),
@@ -133,6 +147,8 @@ async def run_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[s
     if not isinstance(arguments, dict):
         return {"ok": False, "error": "arguments must be a JSON object"}
     out = await execute(row.name, row.code, arguments)
+    if not out.get("ok") and _NETWORK_ERROR.search(f"{out.get('error', '')}\n{out.get('traceback', '')}"):
+        out["hint"] = _NETWORK_HINT
     await store.record_run(row.name, ok=bool(out.get("ok")), error=str(out.get("error", "")),
                            duration_ms=int(out.get("duration_ms", 0)))
     return out

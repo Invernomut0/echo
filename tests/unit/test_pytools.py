@@ -158,3 +158,10 @@ async def test_without_auto_enable_a_new_tool_waits_for_the_person(db, monkeypat
     }))
     assert out["ok"] and not out["enabled"] and "test" not in out
     assert "pytool__add" not in manager.tools
+
+
+async def test_a_network_error_says_the_network_is_open(db):
+    code = "import httpx\ndef run():\n    httpx.get('http://127.0.0.1:9', timeout=5)\n"
+    await store.add(name="net", description="d", code=code)
+    out = await tools.run_tool("net", {})
+    assert not out["ok"] and "not from a block" in out["hint"]

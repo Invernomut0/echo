@@ -54,7 +54,9 @@ interpreter, so its installed packages such as `httpx` are importable) and:
   tool's process group is killed and the call ends.
 
 This is isolation from the server, not a sandbox: a tool can read and write files the user can
-and reach the network. Disable or delete any tool you do not want ECHO to use.
+and has open internet access (HTTP, HTTPS, DNS). The model is told so, and a failed network call
+comes back with a hint that the error is the host's, so one site that does not answer is not
+mistaken for a blocked network. Disable or delete any tool you do not want ECHO to use.
 
 Each run updates the tool's count, time, duration and last error.
 
